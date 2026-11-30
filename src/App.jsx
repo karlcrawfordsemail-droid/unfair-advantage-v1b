@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 
 // App version — bump on every deploy so the running site shows which build is live.
-const APP_VERSION = "v1B.48.2";
+const APP_VERSION = "v1B.49";
 
 /* ============================================================================
    UNFAIR ADVANTAGE — v1B
@@ -1920,6 +1920,10 @@ export default function App() {
 
             {acct && acct.mode === "subscriber" && (
               <div className="cancel-row">
+                <button className="link-btn" disabled={!!planBusy} onClick={() => accountAction("manage")}>
+                  {planBusy === "manage" ? "Opening…" : "Update payment card"}
+                </button>
+                {" "}&middot;{" "}
                 {acct.cancelAtPeriodEnd ? (
                   <button className="link-btn" disabled={!!planBusy} onClick={() => accountAction("resume")}>
                     {planBusy === "resume" ? "Resuming…" : "Resume subscription"}
