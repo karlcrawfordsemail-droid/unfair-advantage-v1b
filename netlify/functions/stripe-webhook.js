@@ -1,7 +1,7 @@
 // Stripe calls this when someone pays, renews, or cancels.
 // Env: STRIPE_WEBHOOK_SECRET (whsec_...), STRIPE_SECRET_KEY.
 // Events to send: checkout.session.completed, invoice.paid,
-//   customer.subscription.updated, customer.subscription.deleted
+//   customer.subscription.updated, customer.subscription.deleted, charge.refunded
 import { getStore } from "@netlify/blobs";
 import { getJSON, accountKey, customerKey, cleanEmail, planFromPrice, PACK_SIZE, PACK_DAYS } from "../lib/allowance.js";
 import { stripe, verifySignature, periodEnd } from "../lib/stripe.js";
@@ -41,7 +41,7 @@ export default async (req) => {
         const acct = email ? await getJSON(getStore({ name: "accounts", consistency: "strong" }), accountKey(email)) : null;
         const packs = (acct && acct.packs) || [];
         if (email && !packs.some((p) => p.id === o.id)) {
-          const fields = { packs: [...packs, { id: o.id, total: PACK_SIZE, used: 0, bought: new Date().toISOString(), expires: new Date(Date.now() + PACK_DAYS * 86400000).toISOString() }] };
+          const fields = { packs: [...packs, { id: o.id, pi: o.payment_intent || null, total: PACK_SIZE, used: 0, bought: new Date().toISOString(), expires: new Date(Date.now() + PACK_DAYS * 86400000).toISOString() }] };
           if (o.customer) fields.customerId = (acct && acct.customerId) || o.customer;
           await update(email, fields, o.customer || null);
         }
@@ -80,6 +80,21 @@ export default async (req) => {
       const fields = { subscriptionId: o.id, status: o.status, periodEnd: periodEnd(o), cancelAtPeriodEnd: !!o.cancel_at_period_end };
       if (itemPrice) fields.plan = planFromPrice(itemPrice);
       await update(email, fields, o.customer);
+    } else if (event.type === "charge.refunded" && o.refunded && o.payment_intent) {
+      // A 10-Pack refunded in full (from the app or the Stripe Dashboard): take its valuations back.
+      const email = await findEmail(o.customer, o.billing_details && o.billing_details.email);
+      const accounts = getStore({ name: "accounts", consistency: "strong" });
+      const acct = email ? await getJSON(accounts, accountKey(email)) : null;
+      if (acct && acct.packs && acct.packs.length) {
+        let packId = (acct.packs.find((p) => p.pi === o.payment_intent) || {}).id;
+        if (!packId) {
+          const list = await stripe("GET", "/checkout/sessions", { payment_intent: o.payment_intent, limit: 1 });
+          packId = list && list.data && list.data[0] && list.data[0].id;
+        }
+        if (packId && acct.packs.some((p) => p.id === packId)) {
+          await update(email, { packs: acct.packs.map((p) => (p.id === packId ? { ...p, pi: o.payment_intent, refunded: true, used: p.total, refundedAt: p.refundedAt || new Date().toISOString() } : p)) });
+        }
+      }
     } else if (event.type === "customer.subscription.deleted") {
       const email = await findEmail(o.customer, o.metadata && o.metadata.email);
       await update(email, { status: "canceled", plan: "none", cancelAtPeriodEnd: false }, o.customer);

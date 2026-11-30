@@ -5,10 +5,11 @@
 //   action "cancel"                                 -> { ok }  cancel at period end
 //   action "resume"                                 -> { ok }  undo a pending cancellation
 //   action "manage"   -> { url }  Stripe portal (card updates only now)
+//   action "refund", packId               -> { ok }  refund an unused 10-Pack (14 days)
 //   action "signout"  -> { ok }
 // Env: STRIPE_SECRET_KEY, STRIPE_PRICE_BASIC, STRIPE_PRICE_PRO, STRIPE_PRICE_PACK10 (price_...).
 import { getStore } from "@netlify/blobs";
-import { emailFromToken, getJSON, accountKey, subscriptionActive } from "../lib/allowance.js";
+import { emailFromToken, getJSON, accountKey, subscriptionActive, refundablePacks } from "../lib/allowance.js";
 import { stripe } from "../lib/stripe.js";
 
 const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { "content-type": "application/json" } });
@@ -16,7 +17,7 @@ const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, 
 export default async (req) => {
   if (req.method !== "POST") return new Response("Method not allowed", { status: 405 });
   try {
-    const { token, action, plan } = await req.json();
+    const { token, action, plan, packId } = await req.json();
     const email = await emailFromToken(token);
     if (!email) return json({ error: "Please sign in again.", signedOut: true }, 401);
     const origin = new URL(req.url).origin;
@@ -81,6 +82,25 @@ export default async (req) => {
       await getStore({ name: "accounts", consistency: "strong" }).setJSON(accountKey(email),
         { ...acct, cancelAtPeriodEnd: true, updated: new Date().toISOString() });
       return json({ ok: true, canceled: true });
+    }
+
+    // Self-serve refund of an unused 10-Pack within 14 days of purchase.
+    if (action === "refund") {
+      const pack = refundablePacks(acct).find((p) => p.id === packId);
+      if (!pack) return json({ error: "This purchase can't be refunded here. Email support@pricethisthing.com." }, 400);
+      let pi = pack.pi;
+      if (!pi) { const s = await stripe("GET", "/checkout/sessions/" + pack.id); pi = s && s.payment_intent; }
+      if (!pi) return json({ error: "Couldn't find that payment. Email support@pricethisthing.com." }, 400);
+      const accounts = getStore({ name: "accounts", consistency: "strong" });
+      // Mark it first so a double tap can't refund twice or use the credits meanwhile.
+      const mark = (refunded) => ({ ...acct, packs: (acct.packs || []).map((p) => (p.id === pack.id ? { ...p, pi, refunded, used: refunded ? p.total : (p.used || 0), refundedAt: refunded ? new Date().toISOString() : undefined } : p)), updated: new Date().toISOString() });
+      await accounts.setJSON(accountKey(email), mark(true));
+      try {
+        await stripe("POST", "/refunds", { payment_intent: pi, reason: "requested_by_customer", metadata: { email, packId: pack.id, source: "app" } });
+      } catch (e) {
+        if (!/already been refunded/i.test(String(e))) { await accounts.setJSON(accountKey(email), mark(false)); throw e; }
+      }
+      return json({ ok: true, refunded: true });
     }
 
     // Undo a pending cancellation.

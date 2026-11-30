@@ -21,6 +21,7 @@ export const BASIC_LIMIT = 25;     // per billing month
 export const PRO_LIMIT = 50;       // per billing month
 export const PACK_SIZE = 10;
 export const PACK_DAYS = 365;      // a 10-Pack is good for 12 months
+export const REFUND_DAYS = 14;     // an unused 10-Pack can be refunded for 14 days
 export const planLimit = (plan) => (plan === "pro" ? PRO_LIMIT : BASIC_LIMIT);
 export function planFromPrice(priceId) {
   if (priceId && process.env.STRIPE_PRICE_PRO && priceId === process.env.STRIPE_PRICE_PRO) return "pro";
@@ -30,8 +31,13 @@ export function planFromPrice(priceId) {
 export function livePacks(acct) {
   const now = Date.now();
   return ((acct && acct.packs) || [])
-    .filter((p) => p && p.total - (p.used || 0) > 0 && Date.parse(p.expires) > now)
+    .filter((p) => p && !p.refunded && p.total - (p.used || 0) > 0 && Date.parse(p.expires) > now)
     .sort((a, b) => Date.parse(a.expires) - Date.parse(b.expires));
+}
+// 10-Packs the person can refund themselves: none used, bought in the last 14 days.
+export function refundablePacks(acct) {
+  const cutoff = Date.now() - REFUND_DAYS * 86400000;
+  return ((acct && acct.packs) || []).filter((p) => p && !p.refunded && !(p.used > 0) && Date.parse(p.bought) > cutoff);
 }
 export const packLeft = (acct) => livePacks(acct).reduce((n, p) => n + (p.total - (p.used || 0)), 0);
 const TICKET_MAX_USES = 2;         // original start + one automatic retry
@@ -103,6 +109,7 @@ export async function summarize(r) {
     out.limit = planLimit(out.plan);
     out.monthLeft = Math.max(0, out.limit - used);
     out.packLeft = packLeft(r.acct);
+    out.refundable = refundablePacks(r.acct).map((p) => ({ id: p.id, bought: p.bought }));
     out.remaining = out.monthLeft + out.packLeft;
     out.periodEnd = r.acct.periodEnd || null;
     out.cancelAtPeriodEnd = !!r.acct.cancelAtPeriodEnd;
@@ -112,6 +119,7 @@ export async function summarize(r) {
   if (r.mode === "free_email") {
     const emailLeft = Math.max(0, EMAIL_FREE - (r.acct.freeUsed || 0));
     out.packLeft = packLeft(r.acct);
+    out.refundable = refundablePacks(r.acct).map((p) => ({ id: p.id, bought: p.bought }));
     out.freeLeft = emailLeft + devLeft;
     out.remaining = out.freeLeft + out.packLeft;
     out.hasCustomer = !!r.acct.customerId;

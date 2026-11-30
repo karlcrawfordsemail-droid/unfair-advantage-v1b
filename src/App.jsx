@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 
 // App version — bump on every deploy so the running site shows which build is live.
-const APP_VERSION = "v1B.49.1";
+const APP_VERSION = "v1B.50";
 
 /* ============================================================================
    UNFAIR ADVANTAGE — v1B
@@ -147,6 +147,7 @@ body{
   position:sticky; top:0; z-index:9;
 }
 .brand{ display:flex; align-items:center; justify-content:center; gap:12px; }
+.appbar.has-install .brand{ justify-content:flex-start; padding-right:92px; }
 .brand-mark{
   width:44px; height:44px; display:inline-grid; place-items:center;
   filter:drop-shadow(0 3px 8px rgba(0,0,0,.28));
@@ -631,6 +632,7 @@ export default function App() {
   const ticketRef = useRef(null);
   const [signin, setSignin] = useState({ step: "email", email: "", code: "", busy: false, err: "", reason: "free", plan: "" });
   const [planBusy, setPlanBusy] = useState(false);
+  const [confirmRefund, setConfirmRefund] = useState("");
   const [planErr, setPlanErr] = useState("");
   const [notice, setNotice] = useState("");
   // Paying subscribers can answer the survey but are never required to.
@@ -862,10 +864,10 @@ export default function App() {
     setPhase("signin");
   };
 
-  const accountAction = async (action, plan) => {
+  const accountAction = async (action, plan, packId) => {
     setPlanBusy(plan || action); setPlanErr("");
     try {
-      const { ok, data } = await postJSON("/.netlify/functions/account", { token: getToken(), action, plan });
+      const { ok, data } = await postJSON("/.netlify/functions/account", { token: getToken(), action, plan, packId });
       if (data && data.signedOut) {
         setToken(""); await refreshAccount(); setPlanBusy(false);
         // A not-signed-in person who tapped a plan: send them to email entry
@@ -880,6 +882,13 @@ export default function App() {
       }
       if (data.url) { window.location.href = data.url; return; }
       // In-app subscription changes: refresh the account and confirm.
+      if (action === "refund") {
+        setConfirmRefund("");
+        await refreshAccount();
+        setNotice("Refunded $4.99. It goes back to your card in 5 to 10 business days.");
+        setPlanBusy(false);
+        return;
+      }
       if (action === "switch" || action === "cancel" || action === "resume") {
         setConfirmCancel(false);
         await refreshAccount();
@@ -1372,7 +1381,7 @@ export default function App() {
   const showInstall = !isStandalone && isMobile;
   const Header = (
     <>
-      <header className="appbar">
+      <header className={"appbar" + (showInstall ? " has-install" : "")}>
         <div className="brand">
           <div className="brand-mark">
             <img src="/icon-192.png" width="44" height="44" alt="" style={{ display: "block", borderRadius: 11 }} />
@@ -1918,6 +1927,26 @@ export default function App() {
                 );
               })}
             </div>
+
+            {acct && Array.isArray(acct.refundable) && acct.refundable.map((rp) => (
+              <div className="cancel-row" key={rp.id}>
+                {confirmRefund === rp.id ? (
+                  <span>
+                    Refund $4.99 and remove these 10 valuations?{" "}
+                    <button className="link-btn" disabled={!!planBusy} onClick={() => accountAction("refund", "", rp.id)}>
+                      {planBusy === "refund" ? "Refunding…" : "Yes, refund"}
+                    </button>
+                    {" "}&middot;{" "}
+                    <button className="link-btn" disabled={!!planBusy} onClick={() => setConfirmRefund("")}>Keep them</button>
+                  </span>
+                ) : (
+                  <span>
+                    Your 10 Valuations from {fmtDate(rp.bought)} are unused. You can get a full refund until {fmtDate(new Date(Date.parse(rp.bought) + 14 * 86400000).toISOString())}.{" "}
+                    <button className="link-btn" disabled={!!planBusy} onClick={() => setConfirmRefund(rp.id)}>Request refund</button>
+                  </span>
+                )}
+              </div>
+            ))}
 
             {acct && acct.mode === "subscriber" && (
               <div className="cancel-row">
