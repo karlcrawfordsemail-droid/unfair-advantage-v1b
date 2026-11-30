@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 
 // App version — bump on every deploy so the running site shows which build is live.
-const APP_VERSION = "v1B.49";
+const APP_VERSION = "v1B.49.1";
 
 /* ============================================================================
    UNFAIR ADVANTAGE — v1B
@@ -844,7 +844,8 @@ export default function App() {
       setToken(data.token);
       const u = await refreshAccount();
       setSignin((s) => ({ ...s, busy: false, step: "email", code: "", reason: "free", plan: "" }));
-      if (resumePlan) { await accountAction("checkout", resumePlan); return; }
+      // Show the plans screen while the payment page opens, so any error appears there.
+      if (resumePlan) { setPlansBrowse(true); setPhase("subscribe"); await accountAction("checkout", resumePlan); return; }
       if (u && u.allowed === false && u.needs && u.needs !== "signin") routeNeeds(u.needs);
       else {
         if (u && u.mode === "subscriber") setNotice(`Signed in. You have ${u.remaining} valuations left this month.`);
