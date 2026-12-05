@@ -8,6 +8,8 @@ import { emailFromToken } from "../lib/allowance.js";
 import { listAll, unsubLink } from "../lib/maillist.js";
 
 const OWNER_EMAIL = "karlcrawfordsemail@gmail.com";
+// Mailing address shown in every marketing email (CAN-SPAM). Override with the MAIL_ADDRESS env var once there is a PO Box.
+const MAIL_ADDRESS = process.env.MAIL_ADDRESS || "6511 Slater Rd., Chattanooga, TN 37412";
 const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { "content-type": "application/json" } });
 
 function build(email, subject, text, from) {
@@ -17,7 +19,7 @@ function build(email, subject, text, from) {
 
 --
 PriceThisThing (Crawford Marketing)
-${process.env.MAIL_ADDRESS}
+${MAIL_ADDRESS}
 
 You're getting this because you ticked "Also send me occasional pricing tips and offers" at pricethisthing.com.
 Unsubscribe: ${link}`;
@@ -33,7 +35,7 @@ export default async (req) => {
   try { b = await req.json(); } catch { return json({ ok: false, error: "bad json" }, 400); }
   if ((await emailFromToken(b.token)) !== OWNER_EMAIL) return json({ ok: false }, 403);
   if (!process.env.RESEND_API_KEY) return json({ ok: false, error: "no RESEND_API_KEY" }, 500);
-  if (!process.env.MAIL_ADDRESS) return json({ ok: false, error: "MAIL_ADDRESS not set. A mailing address is required in every marketing email." }, 400);
+  if (!MAIL_ADDRESS) return json({ ok: false, error: "MAIL_ADDRESS not set. A mailing address is required in every marketing email." }, 400);
   const subject = String(b.subject || "").trim(), text = String(b.text || "").trim(), id = String(b.id || "").trim();
   if (!subject || !text || !id) return json({ ok: false, error: "subject, text and id are required" }, 400);
   const from = process.env.RESEND_FROM || "PriceThisThing <onboarding@resend.dev>";
