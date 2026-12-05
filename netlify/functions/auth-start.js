@@ -5,6 +5,7 @@
 import { getStore } from "@netlify/blobs";
 import crypto from "node:crypto";
 import { cleanEmail, getJSON, hashCode } from "../lib/allowance.js";
+import { addToList } from "../lib/maillist.js";
 
 const CODE_TTL_MS = 10 * 60 * 1000;
 const MAX_SENDS_PER_HOUR = 5;
@@ -13,7 +14,7 @@ const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, 
 export default async (req) => {
   if (req.method !== "POST") return new Response("Method not allowed", { status: 405 });
   try {
-    const { email: raw } = await req.json();
+    const { email: raw, optIn } = await req.json();
     const email = cleanEmail(raw);
     if (!email) return json({ error: "Enter a valid email address." }, 400);
     if (!process.env.RESEND_API_KEY) return json({ error: "Sign-in isn't set up yet." }, 500);
@@ -44,6 +45,7 @@ export default async (req) => {
       return json({ error: "Couldn't send the code. Check the email address and try again." }, 502);
     }
 
+    if (optIn === true) await addToList(email, "signin");
     await store.setJSON(key, {
       codeHash: hashCode(email, code),
       expires: Date.now() + CODE_TTL_MS,

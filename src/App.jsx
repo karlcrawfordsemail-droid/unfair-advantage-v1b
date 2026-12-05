@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 
 // App version — bump on every deploy so the running site shows which build is live.
-const APP_VERSION = "v1B.53";
+const APP_VERSION = "v1B.54";
 
 /* ============================================================================
    UNFAIR ADVANTAGE — v1B
@@ -251,6 +251,8 @@ body{
 .remind-choice{ flex:1; display:flex; align-items:center; justify-content:center; text-align:center; min-height:44px; padding:8px 10px; font:inherit; font-family:var(--font-display); font-weight:700; font-size:.92rem; color:var(--deep); background:var(--surface); border:1.5px solid var(--line); border-radius:var(--radius-md); cursor:pointer; text-decoration:none; }
 .remind-choice.on{ border-color:var(--deep); }
 .remind-form{ margin-top:8px; }
+.optin{ display:flex; gap:8px; align-items:flex-start; text-align:left; font-size:.86rem; line-height:1.35; color:var(--ink); margin:10px 0 0; cursor:pointer; }
+.optin input{ margin-top:2px; width:18px; height:18px; flex:none; }
 .remind-form{ background:var(--surface); border:1px solid var(--line); border-radius:var(--radius-md); padding:12px; text-align:left; }
 .remind-row{ display:flex; gap:8px; }
 .remind-row input{ flex:1; min-width:0; font:inherit; font-size:1rem; padding:10px 12px; border:1px solid var(--line); border-radius:10px; }
@@ -742,14 +744,15 @@ export default function App() {
   });
   const [showInstallHelp, setShowInstallHelp] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
-  const [remind, setRemind] = useState({ open: false, email: "", busy: false, done: false, err: "" });
+  const [remind, setRemind] = useState({ open: false, email: "", busy: false, done: false, err: "", optIn: false });
+  const [signinOptIn, setSigninOptIn] = useState(false);
   const saveReminder = async () => {
     const email = remind.email.trim();
     if (!email) return;
     setRemind((r) => ({ ...r, busy: true, err: "" }));
     try {
       const r = await fetch("/.netlify/functions/remind", {
-        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email }),
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, optIn: remind.optIn }),
       });
       const j = await r.json().catch(() => ({}));
       if (!r.ok || !j.ok) throw new Error(j.error || "Couldn't save that. Try again.");
@@ -925,7 +928,7 @@ export default function App() {
     if (!email || signin.busy) return;
     setSignin((s) => ({ ...s, busy: true, err: "" }));
     try {
-      const { ok, data } = await postJSON("/.netlify/functions/auth-start", { email });
+      const { ok, data } = await postJSON("/.netlify/functions/auth-start", { email, optIn: signinOptIn });
       if (!ok) { setSignin((s) => ({ ...s, busy: false, err: data.error || "Couldn't send the code. Try again." })); return; }
       trackStep("email_sent");
       setSignin((s) => ({ ...s, busy: false, step: "code", code: "", err: "" }));
@@ -1638,8 +1641,12 @@ export default function App() {
                       {remind.busy ? "Saving..." : "Remind me"}
                     </button>
                   </div>
+                  <label className="optin">
+                    <input type="checkbox" checked={remind.optIn} onChange={(e) => setRemind((r) => ({ ...r, optIn: e.target.checked }))} />
+                    <span>Also send me occasional pricing tips and offers. Unsubscribe anytime.</span>
+                  </label>
                   {remind.err && <p className="remind-err">{remind.err}</p>}
-                  <p className="remind-note">One email tomorrow morning with a link back. Nothing else.</p>
+                  <p className="remind-note">We'll send one reminder tomorrow morning with a link back. Nothing more unless you tick the box above.</p>
                 </div>
               )}
             </div>
@@ -1983,6 +1990,10 @@ export default function App() {
                   onChange={(e) => setSignin((s) => ({ ...s, email: e.target.value, err: "" }))}
                   onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); sendCode(); } }}
                 />
+                <label className="optin">
+                  <input type="checkbox" checked={signinOptIn} onChange={(e) => setSigninOptIn(e.target.checked)} />
+                  <span>Also send me occasional pricing tips and offers. Unsubscribe anytime.</span>
+                </label>
                 {signin.err && <div className="error-box">{signin.err}</div>}
                 <button className="primary-button" disabled={signin.busy || !signin.email.trim()} onClick={sendCode}>
                   {signin.busy ? "Sending\u2026" : "Send code"}

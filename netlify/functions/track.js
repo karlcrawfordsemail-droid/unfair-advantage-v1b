@@ -1,5 +1,6 @@
 import { getStore } from "@netlify/blobs";
 import { emailFromToken } from "../lib/allowance.js";
+import { listAll } from "../lib/maillist.js";
 
 const OWNER_EMAIL = "karlcrawfordsemail@gmail.com";
 
@@ -54,6 +55,13 @@ export default async (req) => {
     const ownerOk = url.searchParams.get("token")
       ? (await emailFromToken(url.searchParams.get("token"))) === OWNER_EMAIL : false;
     if (!url.searchParams.get("report") || !(validKey(url.searchParams.get("key")) || ownerOk)) return json({ ok: false }, 403);
+    if (url.searchParams.get("list")) {
+      const rows = (await listAll()).filter((r) => !r.unsubscribed)
+        .sort((a, b) => String(a.consentAt).localeCompare(String(b.consentAt)));
+      const csv = "email,source,signed_up\n" + rows.map((r) => `${r.email},${r.source},${r.consentAt}`).join("\n") + "\n";
+      return new Response(csv, { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": "attachment; filename=pricethisthing-list.csv", "cache-control": "no-store" } });
+    }
+    const listCount = (await listAll()).filter((r) => !r.unsubscribed).length;
     const days = [];
     for (let i = 0; i < 14; i++) {
       const day = easternDay(new Date(Date.now() - i * 86400000));
@@ -71,6 +79,7 @@ export default async (req) => {
       const html = `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>PriceThisThing steps</title>
 <style>body{font-family:system-ui,sans-serif;margin:16px}table{border-collapse:collapse;font-size:13px}th,td{border:1px solid #ccc;padding:4px 6px;text-align:right}th:nth-child(-n+2),td:nth-child(-n+2){text-align:left}tr.all td{font-weight:700;background:#f3f6f4}</style>
 <h2>PriceThisThing: visits reaching each step</h2><p>Counts per browser session. Eastern time. Your own signed-in visits are not counted.</p>
+<p><b>Mailing list (opted in):</b> ${listCount} &nbsp; <a href="?report=1&list=1&token=${encodeURIComponent(url.searchParams.get("token") || "")}&key=${encodeURIComponent(url.searchParams.get("key") || "")}">Download as CSV</a></p>
 <div style="overflow-x:auto"><table>${head}${rows || '<tr><td colspan="16">No data yet</td></tr>'}</table></div>`;
       return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
     }
