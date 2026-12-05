@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 
 // App version — bump on every deploy so the running site shows which build is live.
-const APP_VERSION = "v1B.55";
+const APP_VERSION = "v1B.56";
+try { const rc = { a: "#b9532b", b: "#a8690f", c: "#b42318" }[new URLSearchParams(location.search).get("rc")]; if (rc) document.documentElement.style.setProperty("--rc", rc); } catch { /* ignore */ }
 
 /* ============================================================================
    UNFAIR ADVANTAGE — v1B
@@ -251,7 +252,8 @@ body{
 .remind-choice{ flex:1; display:flex; align-items:center; justify-content:center; text-align:center; min-height:44px; padding:8px 10px; font:inherit; font-family:var(--font-display); font-weight:700; font-size:.92rem; color:var(--deep); background:var(--surface); border:1.5px solid var(--line); border-radius:var(--radius-md); cursor:pointer; text-decoration:none; }
 .remind-choice{ gap:7px; border:none; box-shadow:0 2px 6px rgba(0,0,0,.12); }
 .remind-choice svg{ flex:none; }
-.rc-email{ background:var(--accent); color:#142b25; }
+.rc-email{ background:var(--rc, #b9532b); color:#fff; }
+.remind-choice{ font-size:1rem; font-weight:700; }
 .rc-email.on{ box-shadow:0 0 0 2px var(--deep); }
 .rc-fb{ background:#1877f2; color:#fff; }
 .remind-choice:active{ transform:translateY(1px); }
@@ -1634,7 +1636,7 @@ export default function App() {
                     Email me a reminder
                   </button>
                   <a className="remind-choice rc-fb" href="https://www.facebook.com/profile.php?id=61596738975477" target="_blank" rel="noopener"
-                    onClick={() => trackStep("fb_follow")}><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M13.5 21v-7.5h2.6l.4-3h-3V8.6c0-.9.3-1.5 1.5-1.5h1.6V4.4c-.3 0-1.2-.1-2.3-.1-2.3 0-3.8 1.4-3.8 3.9v2.3H7.9v3h2.6V21h3z"/></svg>Follow on Facebook</a>
+                    onClick={() => trackStep("fb_follow")}><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9.101 23.691v-7.98H6.627v-3.667h2.474v-1.58c0-4.085 1.848-5.978 5.858-5.978.401 0 .955.042 1.468.103a8.68 8.68 0 0 1 1.141.195v3.325a8.623 8.623 0 0 0-.653-.036 26.805 26.805 0 0 0-.733-.009c-.707 0-1.259.096-1.675.309a1.686 1.686 0 0 0-.679.622c-.258.42-.374.995-.374 1.752v1.297h3.919l-.386 2.103-.287 1.564h-3.246v8.245C19.396 23.238 24 18.179 24 12.044c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.628 3.874 10.35 9.101 11.647Z"/></svg>Follow on Facebook</a>
                 </div>
               )}
               {remind.open && !remind.done && (
