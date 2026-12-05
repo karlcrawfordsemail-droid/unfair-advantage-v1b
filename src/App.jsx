@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 
 // App version — bump on every deploy so the running site shows which build is live.
-const APP_VERSION = "v1B.51";
+const APP_VERSION = "v1B.52";
 
 /* ============================================================================
    UNFAIR ADVANTAGE — v1B
@@ -91,6 +91,41 @@ async function postJSON(path, body) {
 }
 function fmtDate(iso) {
   try { return new Date(iso).toLocaleDateString("en-US", { month: "long", day: "numeric" }); } catch { return ""; }
+}
+
+// Step counts (netlify/functions/track.js): counts only, each step once per
+// browser session. Off for Karl's own devices (key, family, subscriber) and on
+// any device opened once with ?notrack=1.
+let trackingOff = true; // turned on once the account check says this is a normal visitor
+function trafficSource() {
+  try {
+    const saved = sessionStorage.getItem("ua_src");
+    if (saved) return saved;
+    const q = new URLSearchParams(window.location.search);
+    const utm = (q.get("utm_source") || "").toLowerCase();
+    const ref = (document.referrer || "").toLowerCase();
+    let src = "other";
+    if (utm.includes("insta") || ref.includes("instagram.")) src = "instagram";
+    else if (utm.includes("face") || utm === "fb" || q.get("fbclid") || ref.includes("facebook.") || ref.includes("fb.com")) src = "facebook";
+    else if (!ref || ref.includes("pricethisthing.com")) src = "direct";
+    sessionStorage.setItem("ua_src", src);
+    return src;
+  } catch { return "other"; }
+}
+function trackStep(event) {
+  if (trackingOff) return;
+  try {
+    const seen = JSON.parse(sessionStorage.getItem("ua_steps") || "[]");
+    if (seen.includes(event)) return;
+    seen.push(event);
+    sessionStorage.setItem("ua_steps", JSON.stringify(seen));
+  } catch { /* still send */ }
+  try {
+    fetch("/.netlify/functions/track", {
+      method: "POST", keepalive: true, headers: { "content-type": "application/json" },
+      body: JSON.stringify({ event, src: trafficSource() }),
+    }).catch(() => {});
+  } catch { /* non-fatal */ }
 }
 
 // Enter/Done on a one-line field closes the keyboard so the Price button shows.
@@ -694,6 +729,22 @@ export default function App() {
   const [showInstallHelp, setShowInstallHelp] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
   useEffect(() => {
+    if (!acct) return;
+    let off = false;
+    try {
+      if (new URLSearchParams(window.location.search).get("notrack")) localStorage.setItem("ua_notrack", "1");
+      off = localStorage.getItem("ua_notrack") === "1" || !!localStorage.getItem("ua_key");
+    } catch { /* ignore */ }
+    if (["unlimited", "family", "subscriber"].includes(acct.mode)) off = true;
+    trafficSource(); // remember where this visit came from before the URL changes
+    trackingOff = off;
+    trackStep("visit");
+  }, [acct]);
+  useEffect(() => {
+    if (phase === "result") trackStep("result_shown");
+    if (phase === "signin" && signin.reason === "free") trackStep("email_screen");
+  }, [phase, signin.reason]);
+  useEffect(() => {
     if (window.__pwaPrompt) setInstallPrompt(window.__pwaPrompt);
     const onReady = () => setInstallPrompt(window.__pwaPrompt || null);
     const onPrompt = (e) => { e.preventDefault(); window.__pwaPrompt = e; setInstallPrompt(e); };
@@ -834,6 +885,7 @@ export default function App() {
   // whatever the person's current balance. Anyone can view prices; buying
   // routes a not-signed-in person to sign in (handled by the checkout action).
   const openPlans = () => {
+    trackStep("plans_opened");
     setPlanErr(""); setConfirmCancel(false); setPlansBrowse(true); setPhase("subscribe");
   };
 
@@ -844,6 +896,7 @@ export default function App() {
     try {
       const { ok, data } = await postJSON("/.netlify/functions/auth-start", { email });
       if (!ok) { setSignin((s) => ({ ...s, busy: false, err: data.error || "Couldn't send the code. Try again." })); return; }
+      trackStep("email_sent");
       setSignin((s) => ({ ...s, busy: false, step: "code", code: "", err: "" }));
     } catch {
       setSignin((s) => ({ ...s, busy: false, err: "Couldn't reach the server. Check your connection." }));
@@ -859,6 +912,7 @@ export default function App() {
       const { ok, data } = await postJSON("/.netlify/functions/auth-verify", { email: signin.email.trim(), code: signin.code });
       if (!ok || !data.token) { setSignin((s) => ({ ...s, busy: false, err: data.error || "That code didn't work." })); return; }
       setToken(data.token);
+      trackStep("signed_in");
       const u = await refreshAccount();
       setSignin((s) => ({ ...s, busy: false, step: "email", code: "", reason: "free", plan: "" }));
       // Show the plans screen while the payment page opens, so any error appears there.
@@ -980,6 +1034,7 @@ export default function App() {
 
   const handleFile = (fileList) => {
     if (!fileList || !fileList.length) return;
+    trackStep("photo_added");
     const startSlot = captureIndexRef.current;
     const MAX_EDGE = 1024, QUALITY = 0.8;
 
@@ -1306,6 +1361,7 @@ export default function App() {
 
   const startValuation = async () => {
     if (!canPrice) return;
+    trackStep("price_tapped");
     // Server-side cap: consume one credit before running. Count lives in
     // Blobs keyed to a device id, so clearing browser storage can't reset it.
     // The server also checks the ticket, so this can't be skipped.
@@ -1388,6 +1444,7 @@ export default function App() {
         localStorage.setItem("ua_feedback", JSON.stringify(prev));
       } catch (e) { /* non-fatal */ }
     });
+    trackStep("feedback_done");
     setNeedsFeedback(false);
   };
 
@@ -1526,7 +1583,7 @@ export default function App() {
             })}
           </section>
           {!showDetails && (
-            <button type="button" className="details-toggle" onClick={() => setShowDetails(true)}>
+            <button type="button" className="details-toggle" onClick={() => { trackStep("details_opened"); setShowDetails(true); }}>
               <span className="details-toggle-main">+ Add details (optional)</span>
               <span className="details-toggle-sub">What it is, condition, size, where you got it. Not required, but it sharpens the price.</span>
             </button>
@@ -1673,6 +1730,9 @@ export default function App() {
                 <a href="/privacy.html">Privacy</a>
                 <a href="/refunds.html">Refunds</a>
                 <a href="mailto:support@pricethisthing.com">Contact</a>
+                {acct && acct.email === "karlcrawfordsemail@gmail.com" && (
+                  <a href={"/.netlify/functions/track?report=1&html=1&token=" + encodeURIComponent(getToken())} target="_blank" rel="noopener">Visitor steps</a>
+                )}
                 <span className="legal-version">{APP_VERSION}</span>
               </div>
               {!unlimited && !family && (
@@ -1866,7 +1926,7 @@ export default function App() {
                 </button>
                 {signin.reason === "free" && (
                   <div className="acct-links">
-                    <button className="link-btn" onClick={() => setPhase("capture")}>Not now</button>
+                    <button className="link-btn" onClick={() => { trackStep("not_now"); setPhase("capture"); }}>Not now</button>
                   </div>
                 )}
                 {signin.reason !== "free" && (
