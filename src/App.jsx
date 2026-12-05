@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 
 // App version — bump on every deploy so the running site shows which build is live.
-const APP_VERSION = "v1B.54";
+const APP_VERSION = "v1B.55";
 
 /* ============================================================================
    UNFAIR ADVANTAGE — v1B
@@ -249,7 +249,12 @@ body{
 .remind-title{ font-family:var(--font-display); font-weight:800; font-size:.95rem; color:var(--deep); margin:0 0 8px; }
 .remind-choices{ display:flex; gap:8px; }
 .remind-choice{ flex:1; display:flex; align-items:center; justify-content:center; text-align:center; min-height:44px; padding:8px 10px; font:inherit; font-family:var(--font-display); font-weight:700; font-size:.92rem; color:var(--deep); background:var(--surface); border:1.5px solid var(--line); border-radius:var(--radius-md); cursor:pointer; text-decoration:none; }
-.remind-choice.on{ border-color:var(--deep); }
+.remind-choice{ gap:7px; border:none; box-shadow:0 2px 6px rgba(0,0,0,.12); }
+.remind-choice svg{ flex:none; }
+.rc-email{ background:var(--accent); color:#142b25; }
+.rc-email.on{ box-shadow:0 0 0 2px var(--deep); }
+.rc-fb{ background:#1877f2; color:#fff; }
+.remind-choice:active{ transform:translateY(1px); }
 .remind-form{ margin-top:8px; }
 .optin{ display:flex; gap:8px; align-items:flex-start; text-align:left; font-size:.86rem; line-height:1.35; color:var(--ink); margin:10px 0 0; cursor:pointer; }
 .optin input{ margin-top:2px; width:18px; height:18px; flex:none; }
@@ -1623,12 +1628,13 @@ export default function App() {
                 <p className="remind-done">Done. We'll email you one reminder tomorrow morning.</p>
               ) : (
                 <div className="remind-choices">
-                  <button type="button" className={"remind-choice" + (remind.open ? " on" : "")}
+                  <button type="button" className={"remind-choice rc-email" + (remind.open ? " on" : "")}
                     onClick={() => { if (!remind.open) trackStep("remind_opened"); setRemind((r) => ({ ...r, open: true })); }}>
+                    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 5h18a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm1 2.2V17h16V7.2l-8 5.3-8-5.3zM5.4 7l6.6 4.4L18.6 7H5.4z"/></svg>
                     Email me a reminder
                   </button>
-                  <a className="remind-choice" href="https://www.facebook.com/profile.php?id=61596738975477" target="_blank" rel="noopener"
-                    onClick={() => trackStep("fb_follow")}>Follow on Facebook</a>
+                  <a className="remind-choice rc-fb" href="https://www.facebook.com/profile.php?id=61596738975477" target="_blank" rel="noopener"
+                    onClick={() => trackStep("fb_follow")}><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M13.5 21v-7.5h2.6l.4-3h-3V8.6c0-.9.3-1.5 1.5-1.5h1.6V4.4c-.3 0-1.2-.1-2.3-.1-2.3 0-3.8 1.4-3.8 3.9v2.3H7.9v3h2.6V21h3z"/></svg>Follow on Facebook</a>
                 </div>
               )}
               {remind.open && !remind.done && (
