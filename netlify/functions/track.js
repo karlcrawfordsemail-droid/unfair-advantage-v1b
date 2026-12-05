@@ -1,4 +1,7 @@
 import { getStore } from "@netlify/blobs";
+import { emailFromToken } from "../lib/allowance.js";
+
+const OWNER_EMAIL = "karlcrawfordsemail@gmail.com";
 
 // Step counts for the front page: how many visits reach each step.
 // Counts only. No names, emails, photos or device ids are stored.
@@ -7,7 +10,8 @@ import { getStore } from "@netlify/blobs";
 // GET  ?report=1&key=<personal>  -> last 14 days of counts (JSON), or
 // GET  ?report=1&key=...&html=1  -> the same as a simple table
 //
-// The report needs one of the personal unlimited keys (UA_UNLIMITED_KEYS).
+// The report needs one of the personal unlimited keys (UA_UNLIMITED_KEYS),
+// or ?token=<sign-in session> belonging to the owner's email.
 
 const EVENTS = [
   "visit",          // front page opened (once per browser session)
@@ -44,7 +48,9 @@ export default async (req) => {
 
   if (req.method === "GET") {
     const url = new URL(req.url);
-    if (!url.searchParams.get("report") || !validKey(url.searchParams.get("key"))) return json({ ok: false }, 403);
+    const ownerOk = url.searchParams.get("token")
+      ? (await emailFromToken(url.searchParams.get("token"))) === OWNER_EMAIL : false;
+    if (!url.searchParams.get("report") || !(validKey(url.searchParams.get("key")) || ownerOk)) return json({ ok: false }, 403);
     const days = [];
     for (let i = 0; i < 14; i++) {
       const day = easternDay(new Date(Date.now() - i * 86400000));

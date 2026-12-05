@@ -1730,6 +1730,9 @@ export default function App() {
                 <a href="/privacy.html">Privacy</a>
                 <a href="/refunds.html">Refunds</a>
                 <a href="mailto:support@pricethisthing.com">Contact</a>
+                {acct && acct.email === "karlcrawfordsemail@gmail.com" && (
+                  <a href={"/.netlify/functions/track?report=1&html=1&token=" + encodeURIComponent(getToken())} target="_blank" rel="noopener">Visitor steps</a>
+                )}
                 <span className="legal-version">{APP_VERSION}</span>
               </div>
               {!unlimited && !family && (
