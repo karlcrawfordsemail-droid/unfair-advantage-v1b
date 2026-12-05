@@ -1862,9 +1862,9 @@ export default function App() {
                 <button className="primary-button" disabled={signin.busy || !signin.email.trim()} onClick={sendCode}>
                   {signin.busy ? "Sending\u2026" : "Send code"}
                 </button>
-                {signin.reason === "free" && result && (
+                {signin.reason === "free" && (
                   <div className="acct-links">
-                    <button className="link-btn" onClick={() => setPhase("result")}>Not now, back to my result</button>
+                    <button className="link-btn" onClick={() => setPhase("capture")}>Not now</button>
                   </div>
                 )}
                 {signin.reason !== "free" && (
