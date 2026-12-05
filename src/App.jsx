@@ -1658,6 +1658,8 @@ export default function App() {
                           ? `${acct.remaining} valuation${acct.remaining === 1 ? "" : "s"} left`
                           : acct.mode === "anon" && acct.remaining > 0
                             ? "Your first valuation is free with no sign-up. Add your email after for 2 more free."
+                            : acct.mode === "anon"
+                            ? "Add your email for 2 more free valuations."
                             : `${acct.remaining} free valuation${acct.remaining === 1 ? "" : "s"} left`}
               </div>
               {!unlimited && !family && !firstTimer && (
