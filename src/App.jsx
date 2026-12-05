@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 
 // App version — bump on every deploy so the running site shows which build is live.
-const APP_VERSION = "v1B.52";
+const APP_VERSION = "v1B.53";
 
 /* ============================================================================
    UNFAIR ADVANTAGE — v1B
@@ -245,6 +245,20 @@ body{
 .example-item{ font-family:var(--font-display); font-weight:700; font-size:.98rem; color:var(--deep); margin-bottom:4px; }
 .example-line{ font-size:.92rem; line-height:1.4; }
 .legal-version{ color:var(--muted); opacity:.6; }
+.remind-box{ margin:14px 0 2px; text-align:center; }
+.remind-title{ font-family:var(--font-display); font-weight:800; font-size:.95rem; color:var(--deep); margin:0 0 8px; }
+.remind-choices{ display:flex; gap:8px; }
+.remind-choice{ flex:1; display:flex; align-items:center; justify-content:center; text-align:center; min-height:44px; padding:8px 10px; font:inherit; font-family:var(--font-display); font-weight:700; font-size:.92rem; color:var(--deep); background:var(--surface); border:1.5px solid var(--line); border-radius:var(--radius-md); cursor:pointer; text-decoration:none; }
+.remind-choice.on{ border-color:var(--deep); }
+.remind-form{ margin-top:8px; }
+.remind-form{ background:var(--surface); border:1px solid var(--line); border-radius:var(--radius-md); padding:12px; text-align:left; }
+.remind-row{ display:flex; gap:8px; }
+.remind-row input{ flex:1; min-width:0; font:inherit; font-size:1rem; padding:10px 12px; border:1px solid var(--line); border-radius:10px; }
+.remind-btn{ font-family:var(--font-display); font-weight:800; background:var(--deep); color:#fff; border:none; border-radius:10px; padding:0 16px; cursor:pointer; }
+.remind-btn:disabled{ opacity:.5; }
+.remind-note{ font-size:.82rem; color:var(--muted); margin:8px 0 0; }
+.remind-err{ font-size:.86rem; color:#b3261e; margin:6px 0 0; }
+.remind-done{ font-size:.95rem; color:var(--deep); font-weight:700; margin:0; }
 .tagline{ text-align:center; margin:0 0 16px; display:flex; flex-direction:column; gap:2px; }
 .tagline-lead{ font-family:var(--font-display); font-weight:900; font-size:1rem; color:var(--deep); letter-spacing:.01em; white-space:nowrap; }
 .tagline-sub{ font-size:.8rem; color:var(--muted); line-height:1.35; }
@@ -728,6 +742,23 @@ export default function App() {
   });
   const [showInstallHelp, setShowInstallHelp] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
+  const [remind, setRemind] = useState({ open: false, email: "", busy: false, done: false, err: "" });
+  const saveReminder = async () => {
+    const email = remind.email.trim();
+    if (!email) return;
+    setRemind((r) => ({ ...r, busy: true, err: "" }));
+    try {
+      const r = await fetch("/.netlify/functions/remind", {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.ok) throw new Error(j.error || "Couldn't save that. Try again.");
+      trackStep("remind_set");
+      setRemind((x) => ({ ...x, busy: false, done: true }));
+    } catch (e) {
+      setRemind((x) => ({ ...x, busy: false, err: e.message || "Couldn't save that. Try again." }));
+    }
+  };
   useEffect(() => {
     if (!acct) return;
     let off = false;
@@ -1582,6 +1613,38 @@ export default function App() {
               );
             })}
           </section>
+          {(!acct || acct.mode === "anon") && (
+            <div className="remind-box">
+              <p className="remind-title">Nothing to photograph right now?</p>
+              {remind.done ? (
+                <p className="remind-done">Done. We'll email you one reminder tomorrow morning.</p>
+              ) : (
+                <div className="remind-choices">
+                  <button type="button" className={"remind-choice" + (remind.open ? " on" : "")}
+                    onClick={() => { if (!remind.open) trackStep("remind_opened"); setRemind((r) => ({ ...r, open: true })); }}>
+                    Email me a reminder
+                  </button>
+                  <a className="remind-choice" href="https://www.facebook.com/profile.php?id=61596738975477" target="_blank" rel="noopener"
+                    onClick={() => trackStep("fb_follow")}>Follow on Facebook</a>
+                </div>
+              )}
+              {remind.open && !remind.done && (
+                <div className="remind-form">
+                  <div className="remind-row">
+                    <input type="email" inputMode="email" autoComplete="email" placeholder="Your email" autoFocus
+                      value={remind.email} onChange={(e) => setRemind((r) => ({ ...r, email: e.target.value }))}
+                      onKeyDown={(e) => { if (e.key === "Enter") saveReminder(); }} />
+                    <button type="button" className="remind-btn" disabled={remind.busy || !remind.email.trim()} onClick={saveReminder}>
+                      {remind.busy ? "Saving..." : "Remind me"}
+                    </button>
+                  </div>
+                  {remind.err && <p className="remind-err">{remind.err}</p>}
+                  <p className="remind-note">One email tomorrow morning with a link back. Nothing else.</p>
+                </div>
+              )}
+            </div>
+          )}
+
           {!showDetails && (
             <button type="button" className="details-toggle" onClick={() => { trackStep("details_opened"); setShowDetails(true); }}>
               <span className="details-toggle-main">+ Add details (optional)</span>

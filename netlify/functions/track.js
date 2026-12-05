@@ -25,6 +25,9 @@ const EVENTS = [
   "email_sent",     // asked for a 6-digit code
   "signed_in",      // entered the code
   "plans_opened",   // opened Plans & Pricing
+  "remind_opened",  // tapped "Not ready yet? Get a reminder"
+  "remind_set",     // saved a reminder email
+  "fb_follow",      // tapped "Follow on Facebook"
 ];
 const SOURCES = ["facebook", "instagram", "direct", "other"];
 
@@ -68,7 +71,7 @@ export default async (req) => {
       const html = `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>PriceThisThing steps</title>
 <style>body{font-family:system-ui,sans-serif;margin:16px}table{border-collapse:collapse;font-size:13px}th,td{border:1px solid #ccc;padding:4px 6px;text-align:right}th:nth-child(-n+2),td:nth-child(-n+2){text-align:left}tr.all td{font-weight:700;background:#f3f6f4}</style>
 <h2>PriceThisThing: visits reaching each step</h2><p>Counts per browser session. Eastern time. Your own signed-in visits are not counted.</p>
-<div style="overflow-x:auto"><table>${head}${rows || '<tr><td colspan="13">No data yet</td></tr>'}</table></div>`;
+<div style="overflow-x:auto"><table>${head}${rows || '<tr><td colspan="16">No data yet</td></tr>'}</table></div>`;
       return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
     }
     return json({ ok: true, events: EVENTS, days });
