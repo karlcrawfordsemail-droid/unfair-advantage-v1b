@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 
 // App version — bump on every deploy so the running site shows which build is live.
-const APP_VERSION = "v1B.50";
+const APP_VERSION = "v1B.51";
 
 /* ============================================================================
    UNFAIR ADVANTAGE — v1B
@@ -196,6 +196,20 @@ body{
   background:rgba(247,244,239,0.94); backdrop-filter:blur(8px);
   border-top:1px solid #e4dcc9; z-index:50;
 }
+.hero{ text-align:center; margin:4px 0 18px; }
+.hero-title{ font-family:var(--font-display); font-weight:900; font-size:1.75rem; line-height:1.1; letter-spacing:-.02em; color:var(--deep); margin:0 0 8px; }
+.hero-sub{ font-size:1rem; line-height:1.4; color:var(--ink); margin:0 auto 12px; max-width:30em; }
+.hero-badge{ display:inline-block; background:var(--deep); color:#fff; font-family:var(--font-display); font-weight:700; font-size:.92rem; padding:7px 16px; border-radius:999px; }
+.details-toggle{ display:flex; flex-direction:column; gap:3px; width:100%; text-align:left; margin:16px 0 4px; padding:14px 16px; background:var(--surface); border:1.5px dashed var(--line); border-radius:var(--radius-md); cursor:pointer; font:inherit; color:var(--ink); }
+.details-toggle-main{ font-family:var(--font-display); font-weight:800; font-size:1rem; color:var(--deep); }
+.details-toggle-sub{ font-size:.86rem; color:var(--muted); line-height:1.35; }
+.example-card{ margin:18px 0 6px; padding:14px 16px; background:var(--accent-soft); border-radius:var(--radius-md); }
+.example-label{ font-family:var(--font-display); font-weight:800; font-size:.78rem; letter-spacing:.08em; text-transform:uppercase; color:#8a5a12; margin-bottom:8px; }
+.example-body{ display:flex; gap:14px; align-items:center; }
+.example-img{ width:88px; height:75px; object-fit:cover; border-radius:10px; flex:none; }
+.example-item{ font-family:var(--font-display); font-weight:700; font-size:.98rem; color:var(--deep); margin-bottom:4px; }
+.example-line{ font-size:.92rem; line-height:1.4; }
+.legal-version{ color:var(--muted); opacity:.6; }
 .tagline{ text-align:center; margin:0 0 16px; display:flex; flex-direction:column; gap:2px; }
 .tagline-lead{ font-family:var(--font-display); font-weight:900; font-size:1rem; color:var(--deep); letter-spacing:.01em; white-space:nowrap; }
 .tagline-sub{ font-size:.8rem; color:var(--muted); line-height:1.35; }
@@ -678,6 +692,7 @@ export default function App() {
     catch { return false; }
   });
   const [showInstallHelp, setShowInstallHelp] = useState(false);
+  const [showDetails, setShowDetails] = useState(false);
   useEffect(() => {
     if (window.__pwaPrompt) setInstallPrompt(window.__pwaPrompt);
     const onReady = () => setInstallPrompt(window.__pwaPrompt || null);
@@ -1378,7 +1393,8 @@ export default function App() {
 
   /* ====================================================================== */
 
-  const showInstall = !isStandalone && isMobile;
+  const firstTimer = !acct || (acct.mode === "anon" && acct.remaining > 0);
+  const showInstall = !isStandalone && isMobile && !firstTimer;
   const Header = (
     <>
       <header className={"appbar" + (showInstall ? " has-install" : "")}>
@@ -1387,7 +1403,7 @@ export default function App() {
             <img src="/icon-192.png" width="44" height="44" alt="" style={{ display: "block", borderRadius: 11 }} />
           </div>
           <div className="brand-text">
-            <div className="brand-name">PriceThisThing <span className="brand-version">{APP_VERSION}</span></div>
+            <div className="brand-name">PriceThisThing</div>
           </div>
         </div>
         {showInstall && (
@@ -1444,13 +1460,16 @@ export default function App() {
               </div>
             </div>
           )}
-          <div className="tagline">
-            <span className="tagline-lead">AI-Powered · Real-Time Market Research</span>
-            <span className="tagline-sub">Price range estimates from real sales data. Knowledge is power.</span>
+          <div className="hero">
+            <h1 className="hero-title">What's it really worth?</h1>
+            <p className="hero-sub">Snap a photo of a yard sale find, an estate piece, or something from the attic. Get a price range based on real sales in about a minute.</p>
+            {(!acct || acct.mode === "anon") && (
+              <div className="hero-badge">First 3 free &middot; No card needed</div>
+            )}
           </div>
           <div className="section-bar">
-            <span className="section-bar-title">PHOTOGRAPH THE ITEM</span>
-            <span className="section-bar-note">Add up to 5 photos</span>
+            <span className="section-bar-title">START WITH ONE PHOTO</span>
+            <span className="section-bar-note">More photos help</span>
           </div>
 
           {error && (
@@ -1506,6 +1525,13 @@ export default function App() {
               );
             })}
           </section>
+          {!showDetails && (
+            <button type="button" className="details-toggle" onClick={() => setShowDetails(true)}>
+              <span className="details-toggle-main">+ Add details (optional)</span>
+              <span className="details-toggle-sub">What it is, condition, size, where you got it. Not required, but it sharpens the price.</span>
+            </button>
+          )}
+          {showDetails && (
           <section className="optional-panel">
             <div className="section-bar section-bar-stack">
               <span className="section-bar-title">ADD WHAT YOU KNOW</span>
@@ -1601,6 +1627,21 @@ export default function App() {
               />
             </div>
           </section>
+          )}
+
+          {firstTimer && (
+            <div className="example-card">
+              <div className="example-label">Real example</div>
+              <div className="example-body">
+                <img src="/promo/example-bowl.jpg" alt="Copper bowl" className="example-img" />
+                <div>
+                  <div className="example-item">Copper bowl from an estate sale</div>
+                  <div className="example-line">PriceThisThing said: <b>$35&ndash;55</b></div>
+                  <div className="example-line">It actually sold for: <b>$47</b></div>
+                </div>
+              </div>
+            </div>
+          )}
 
           {usageLoaded && (
             <>
@@ -1615,9 +1656,13 @@ export default function App() {
                         ? `${acct.remaining} of ${acct.limit} remaining`
                         : acct.packLeft
                           ? `${acct.remaining} valuation${acct.remaining === 1 ? "" : "s"} left`
-                          : `${acct.remaining} free valuation${acct.remaining === 1 ? "" : "s"} left`}
+                          : acct.mode === "anon" && acct.remaining > 0
+                            ? "Your first valuation is free with no sign-up. Add your email after for 2 more free."
+                            : acct.mode === "anon"
+                            ? "Add your email for 2 more free valuations."
+                            : `${acct.remaining} free valuation${acct.remaining === 1 ? "" : "s"} left`}
               </div>
-              {!unlimited && !family && (
+              {!unlimited && !family && !firstTimer && (
                 <button className="plans-btn" onClick={openPlans}>Plans &amp; Pricing</button>
               )}
               <div className="acct-line">
@@ -1628,6 +1673,7 @@ export default function App() {
                 <a href="/privacy.html">Privacy</a>
                 <a href="/refunds.html">Refunds</a>
                 <a href="mailto:support@pricethisthing.com">Contact</a>
+                <span className="legal-version">{APP_VERSION}</span>
               </div>
               {!unlimited && !family && (
                 <div className="acct-line">
@@ -1818,6 +1864,11 @@ export default function App() {
                 <button className="primary-button" disabled={signin.busy || !signin.email.trim()} onClick={sendCode}>
                   {signin.busy ? "Sending\u2026" : "Send code"}
                 </button>
+                {signin.reason === "free" && (
+                  <div className="acct-links">
+                    <button className="link-btn" onClick={() => setPhase("capture")}>Not now</button>
+                  </div>
+                )}
                 {signin.reason !== "free" && (
                   <div className="acct-links">
                     <button className="link-btn" onClick={() => setPhase(signin.reason === "buy" ? "subscribe" : "capture")}>
