@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 
 // App version — bump on every deploy so the running site shows which build is live.
-const APP_VERSION = "v1B.56";
+const APP_VERSION = "v1B.55";
 
 /* ============================================================================
    UNFAIR ADVANTAGE — v1B
@@ -249,13 +249,11 @@ body{
 .remind-title{ font-family:var(--font-display); font-weight:800; font-size:.95rem; color:var(--deep); margin:0 0 8px; }
 .remind-choices{ display:flex; gap:8px; }
 .remind-choice{ flex:1; display:flex; align-items:center; justify-content:center; text-align:center; min-height:44px; padding:8px 10px; font:inherit; font-family:var(--font-display); font-weight:700; font-size:.92rem; color:var(--deep); background:var(--surface); border:1.5px solid var(--line); border-radius:var(--radius-md); cursor:pointer; text-decoration:none; }
-.remind-choices{ flex-direction:column; gap:10px; }
-.remind-choice{ gap:12px; min-height:54px; font-size:1.05rem; font-weight:700; letter-spacing:.01em; border-radius:12px; box-shadow:0 1px 2px rgba(16,40,34,.08), 0 4px 12px rgba(16,40,34,.08); }
+.remind-choice{ gap:7px; border:none; box-shadow:0 2px 6px rgba(0,0,0,.12); }
 .remind-choice svg{ flex:none; }
-.rc-email{ background:var(--deep); color:#fff; border:none; }
-.rc-email.on{ box-shadow:0 0 0 3px var(--accent-soft), 0 0 0 5px var(--accent); }
-.rc-fb{ background:#fff; color:#1c2b33; border:1.5px solid #d3d9dd; }
-.remind-choice:hover{ filter:brightness(1.04); }
+.rc-email{ background:var(--accent); color:#142b25; }
+.rc-email.on{ box-shadow:0 0 0 2px var(--deep); }
+.rc-fb{ background:#1877f2; color:#fff; }
 .remind-choice:active{ transform:translateY(1px); }
 .remind-form{ margin-top:8px; }
 .optin{ display:flex; gap:8px; align-items:flex-start; text-align:left; font-size:.86rem; line-height:1.35; color:var(--ink); margin:10px 0 0; cursor:pointer; }
@@ -1632,11 +1630,11 @@ export default function App() {
                 <div className="remind-choices">
                   <button type="button" className={"remind-choice rc-email" + (remind.open ? " on" : "")}
                     onClick={() => { if (!remind.open) trackStep("remind_opened"); setRemind((r) => ({ ...r, open: true })); }}>
-                    <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 5h18a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm1 2.2V17h16V7.2l-8 5.3-8-5.3zM5.4 7l6.6 4.4L18.6 7H5.4z"/></svg>
+                    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 5h18a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm1 2.2V17h16V7.2l-8 5.3-8-5.3zM5.4 7l6.6 4.4L18.6 7H5.4z"/></svg>
                     Email me a reminder
                   </button>
                   <a className="remind-choice rc-fb" href="https://www.facebook.com/profile.php?id=61596738975477" target="_blank" rel="noopener"
-                    onClick={() => trackStep("fb_follow")}><svg className="fb-logo" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path fill="#0866FF" d="M9.101 23.691v-7.98H6.627v-3.667h2.474v-1.58c0-4.085 1.848-5.978 5.858-5.978.401 0 .955.042 1.468.103a8.68 8.68 0 0 1 1.141.195v3.325a8.623 8.623 0 0 0-.653-.036 26.805 26.805 0 0 0-.733-.009c-.707 0-1.259.096-1.675.309a1.686 1.686 0 0 0-.679.622c-.258.42-.374.995-.374 1.752v1.297h3.919l-.386 2.103-.287 1.564h-3.246v8.245C19.396 23.238 24 18.179 24 12.044c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.628 3.874 10.35 9.101 11.647Z"/></svg><span>Follow us on Facebook</span></a>
+                    onClick={() => trackStep("fb_follow")}><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M13.5 21v-7.5h2.6l.4-3h-3V8.6c0-.9.3-1.5 1.5-1.5h1.6V4.4c-.3 0-1.2-.1-2.3-.1-2.3 0-3.8 1.4-3.8 3.9v2.3H7.9v3h2.6V21h3z"/></svg>Follow on Facebook</a>
                 </div>
               )}
               {remind.open && !remind.done && (
