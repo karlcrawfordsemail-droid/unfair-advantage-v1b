@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 
 // App version — bump on every deploy so the running site shows which build is live.
 const APP_VERSION = "v1B.56";
-try { const rc = { a: "#b9532b", b: "#a8690f", c: "#b42318", d: "#9b1c1c", e: "#82181a", f: "#475569", g: "#334155", h: "cream" }[new URLSearchParams(location.search).get("rc")]; if (rc === "cream") document.documentElement.classList.add("rc-cream"); else if (rc) document.documentElement.style.setProperty("--rc", rc); } catch { /* ignore */ }
+try { const rc = { a: "#b9532b", b: "#a8690f", c: "#b42318", d: "#9b1c1c", e: "#82181a", f: "#475569", g: "#334155", h: "cream", n: "#1b2f57" }[new URLSearchParams(location.search).get("rc")]; if (rc === "cream") document.documentElement.classList.add("rc-cream"); else if (rc) document.documentElement.style.setProperty("--rc", rc); } catch { /* ignore */ }
 
 /* ============================================================================
    UNFAIR ADVANTAGE — v1B
