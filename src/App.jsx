@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 
 // App version — bump on every deploy so the running site shows which build is live.
 const APP_VERSION = "v1B.56";
-try { const rc = { a: "#b9532b", b: "#a8690f", c: "#b42318", d: "#9b1c1c", e: "#82181a" }[new URLSearchParams(location.search).get("rc")]; if (rc) document.documentElement.style.setProperty("--rc", rc); } catch { /* ignore */ }
+try { const rc = { a: "#b9532b", b: "#a8690f", c: "#b42318", d: "#9b1c1c", e: "#82181a", f: "#475569", g: "#334155", h: "cream" }[new URLSearchParams(location.search).get("rc")]; if (rc === "cream") document.documentElement.classList.add("rc-cream"); else if (rc) document.documentElement.style.setProperty("--rc", rc); } catch { /* ignore */ }
 
 /* ============================================================================
    UNFAIR ADVANTAGE — v1B
@@ -255,6 +255,7 @@ body{
 .rc-email{ background:var(--rc, #b9532b); color:#fff; }
 .remind-choice{ font-size:1rem; font-weight:700; }
 .rc-email{ font-weight:800; letter-spacing:.01em; -webkit-font-smoothing:antialiased; }
+.rc-cream .rc-email{ background:var(--accent-soft); color:#5c3a06; border:1.5px solid var(--accent); }
 .rc-email.on{ box-shadow:0 0 0 2px var(--deep); }
 .rc-fb{ background:#1877f2; color:#fff; }
 .remind-choice:active{ transform:translateY(1px); }
