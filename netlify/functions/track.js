@@ -1,0 +1,88 @@
+import { getStore } from "@netlify/blobs";
+
+// Step counts for the front page: how many visits reach each step.
+// Counts only. No names, emails, photos or device ids are stored.
+//
+// POST { event, src }            -> adds 1 to today's count for that step
+// GET  ?report=1&key=<personal>  -> last 14 days of counts (JSON), or
+// GET  ?report=1&key=...&html=1  -> the same as a simple table
+//
+// The report needs one of the personal unlimited keys (UA_UNLIMITED_KEYS).
+
+const EVENTS = [
+  "visit",          // front page opened (once per browser session)
+  "photo_added",    // first photo added
+  "details_opened", // tapped "+ Add details (optional)"
+  "price_tapped",   // tapped "Price this item"
+  "result_shown",   // a price came back
+  "feedback_done",  // answered the 2-question quick check
+  "email_screen",   // saw "Get 2 more free valuations"
+  "not_now",        // tapped "Not now" on the email screen
+  "email_sent",     // asked for a 6-digit code
+  "signed_in",      // entered the code
+  "plans_opened",   // opened Plans & Pricing
+];
+const SOURCES = ["facebook", "instagram", "direct", "other"];
+
+const json = (obj, status = 200) =>
+  new Response(JSON.stringify(obj), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+
+// The day in US Eastern time, as YYYY-MM-DD.
+function easternDay(d = new Date()) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+}
+
+function validKey(k) {
+  const key = String(k || "").trim().toLowerCase();
+  if (!key) return false;
+  return String(process.env.UA_UNLIMITED_KEYS || "")
+    .split(",").map((s) => s.trim().toLowerCase()).filter(Boolean).includes(key);
+}
+
+export default async (req) => {
+  const store = getStore({ name: "funnel", consistency: "strong" });
+
+  if (req.method === "GET") {
+    const url = new URL(req.url);
+    if (!url.searchParams.get("report") || !validKey(url.searchParams.get("key"))) return json({ ok: false }, 403);
+    const days = [];
+    for (let i = 0; i < 14; i++) {
+      const day = easternDay(new Date(Date.now() - i * 86400000));
+      let rec = null;
+      try { rec = await store.get("d_" + day, { type: "json" }); } catch { rec = null; }
+      if (rec) days.push({ day, ...rec });
+    }
+    if (url.searchParams.get("html")) {
+      const head = "<tr><th>Day</th><th>Source</th>" + EVENTS.map((e) => `<th>${e.replace(/_/g, " ")}</th>`).join("") + "</tr>";
+      const rows = days.flatMap((d) => [
+        `<tr class="all"><td>${d.day}</td><td>all</td>` + EVENTS.map((e) => `<td>${(d.total && d.total[e]) || 0}</td>`).join("") + "</tr>",
+        ...SOURCES.filter((s) => d.bySrc && d.bySrc[s]).map((s) =>
+          `<tr><td></td><td>${s}</td>` + EVENTS.map((e) => `<td>${d.bySrc[s][e] || 0}</td>`).join("") + "</tr>"),
+      ]).join("");
+      const html = `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>PriceThisThing steps</title>
+<style>body{font-family:system-ui,sans-serif;margin:16px}table{border-collapse:collapse;font-size:13px}th,td{border:1px solid #ccc;padding:4px 6px;text-align:right}th:nth-child(-n+2),td:nth-child(-n+2){text-align:left}tr.all td{font-weight:700;background:#f3f6f4}</style>
+<h2>PriceThisThing: visits reaching each step</h2><p>Counts per browser session. Eastern time. Your own signed-in visits are not counted.</p>
+<div style="overflow-x:auto"><table>${head}${rows || '<tr><td colspan="13">No data yet</td></tr>'}</table></div>`;
+      return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+    }
+    return json({ ok: true, events: EVENTS, days });
+  }
+
+  if (req.method !== "POST") return json({ ok: false }, 405);
+  let body = {};
+  try { body = await req.json(); } catch { return json({ ok: false }, 400); }
+  const event = String(body.event || "");
+  if (!EVENTS.includes(event)) return json({ ok: false }, 400);
+  const src = SOURCES.includes(body.src) ? body.src : "other";
+
+  const key = "d_" + easternDay();
+  let rec = null;
+  try { rec = await store.get(key, { type: "json" }); } catch { rec = null; }
+  rec = rec || { total: {}, bySrc: {} };
+  rec.total[event] = (rec.total[event] || 0) + 1;
+  rec.bySrc[src] = rec.bySrc[src] || {};
+  rec.bySrc[src][event] = (rec.bySrc[src][event] || 0) + 1;
+  await store.setJSON(key, rec);
+  console.log(`[TRACK] ${event} src=${src}`);
+  return json({ ok: true });
+};
