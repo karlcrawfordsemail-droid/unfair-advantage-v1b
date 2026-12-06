@@ -2,7 +2,7 @@ import SAMPLE_BOWL from "./sample-bowl.json";
 import React, { useEffect, useRef, useState } from "react";
 
 // App version — bump on every deploy so the running site shows which build is live.
-const APP_VERSION = "v1B.61";
+const APP_VERSION = "v1B.62";
 
 /* ============================================================================
    UNFAIR ADVANTAGE — v1B
@@ -298,6 +298,11 @@ body{
 .remind-row input{ flex:1; min-width:0; font:inherit; font-size:1rem; padding:10px 12px; border:1px solid var(--line); border-radius:10px; }
 .remind-btn{ font-family:var(--font-display); font-weight:800; background:var(--deep); color:#fff; border:none; border-radius:10px; padding:0 16px; cursor:pointer; }
 .remind-btn:disabled{ opacity:.5; }
+.remind-label{ font-family:var(--font-display); font-weight:700; font-size:.92rem; color:var(--deep); margin:0 0 8px; text-align:left; }
+.remind-times{ display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px; }
+.remind-time{ font:inherit; font-size:.88rem; padding:7px 12px; border-radius:999px; border:1.5px solid var(--line); background:#fff; color:var(--ink); cursor:pointer; }
+.remind-time.on{ border-color:var(--deep); background:var(--deep); color:#fff; }
+.remind-custom{ width:100%; box-sizing:border-box; font:inherit; font-size:1rem; padding:9px 10px; border:1px solid var(--line); border-radius:10px; margin-bottom:10px; }
 .remind-note{ font-size:.82rem; color:var(--muted); margin:8px 0 0; }
 .remind-err{ font-size:.86rem; color:#b3261e; margin:6px 0 0; }
 .remind-done{ font-size:.95rem; color:var(--deep); font-weight:700; margin:0; }
@@ -785,15 +790,35 @@ export default function App() {
   });
   const [showInstallHelp, setShowInstallHelp] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
-  const [remind, setRemind] = useState({ open: false, email: "", busy: false, done: false, err: "", optIn: false });
+  const [remind, setRemind] = useState({ open: false, email: "", busy: false, done: false, err: "", optIn: false, choice: 1, custom: "" });
   const [signinOptIn, setSigninOptIn] = useState(false);
+  // Reminder time choices, in the visitor's own time zone.
+  const remindChoices = (() => {
+    const at = (daysAhead, hour) => { const d = new Date(); d.setDate(d.getDate() + daysAhead); d.setHours(hour, 0, 0, 0); return d; };
+    const now = new Date();
+    const list = [];
+    if (now.getHours() < 17) list.push({ label: "Tonight, 7 PM", t: at(0, 19) });
+    list.push({ label: "Tomorrow, 9 AM", t: at(1, 9) });
+    list.push({ label: "Tomorrow, 6 PM", t: at(1, 18) });
+    const toSat = (6 - now.getDay() + 7) % 7 || 7;
+    if (toSat > 1) list.push({ label: "Saturday, 9 AM", t: at(toSat, 9) });
+    list.push({ label: "Pick a day and time", t: null });
+    return list;
+  })();
+  const remindPick = remindChoices[Math.min(remind.choice, remindChoices.length - 1)];
+  const remindWhen = remindPick.t ? remindPick.t : (remind.custom ? new Date(remind.custom) : null);
+  const remindWhenText = remindWhen ? remindWhen.toLocaleString([], { weekday: "long", hour: "numeric", minute: "2-digit" }) : "";
   const saveReminder = async () => {
     const email = remind.email.trim();
     if (!email) return;
+    if (!remindWhen || isNaN(remindWhen.getTime()) || remindWhen.getTime() < Date.now() + 30 * 60000) {
+      setRemind((r) => ({ ...r, err: "Pick a time at least 30 minutes from now." }));
+      return;
+    }
     setRemind((r) => ({ ...r, busy: true, err: "" }));
     try {
       const r = await fetch("/.netlify/functions/remind", {
-        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, optIn: remind.optIn }),
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, optIn: remind.optIn, sendAt: remindWhen.getTime() }),
       });
       const j = await r.json().catch(() => ({}));
       if (!r.ok || !j.ok) throw new Error(j.error || "Couldn't save that. Try again.");
@@ -1669,7 +1694,7 @@ export default function App() {
             <div className="remind-box">
               <p className="remind-title">Nothing to photograph right now?</p>
               {remind.done ? (
-                <p className="remind-done">Done. We'll email you one reminder tomorrow morning.</p>
+                <p className="remind-done">Done. We'll email you one reminder {remindWhenText ? "around " + remindWhenText : "soon"}.</p>
               ) : (
                 <div className="remind-choices">
                   <button type="button" className={"remind-choice rc-email" + (remind.open ? " on" : "")}
@@ -1683,6 +1708,19 @@ export default function App() {
               )}
               {remind.open && !remind.done && (
                 <div className="remind-form">
+                  <p className="remind-label">When should we remind you?</p>
+                  <div className="remind-times">
+                    {remindChoices.map((c, i) => (
+                      <button key={c.label} type="button" className={"remind-time" + (Math.min(remind.choice, remindChoices.length - 1) === i ? " on" : "")}
+                        onClick={() => setRemind((r) => ({ ...r, choice: i, err: "" }))}>{c.label}</button>
+                    ))}
+                  </div>
+                  {!remindPick.t && (
+                    <input type="datetime-local" className="remind-custom" value={remind.custom}
+                      min={new Date(Date.now() + 3600000 - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16)}
+                      max={new Date(Date.now() + 14 * 86400000 - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16)}
+                      onChange={(e) => setRemind((r) => ({ ...r, custom: e.target.value, err: "" }))} />
+                  )}
                   <div className="remind-row">
                     <input type="email" inputMode="email" autoComplete="email" placeholder="Your email" autoFocus
                       value={remind.email} onChange={(e) => setRemind((r) => ({ ...r, email: e.target.value }))}
@@ -1696,7 +1734,7 @@ export default function App() {
                     <span>Also send me occasional pricing tips and offers. Unsubscribe anytime.</span>
                   </label>
                   {remind.err && <p className="remind-err">{remind.err}</p>}
-                  <p className="remind-note">We'll send one reminder tomorrow morning with a link back. Nothing more unless you tick the box above.</p>
+                  <p className="remind-note">We'll send one reminder at the time you pick, with a link back. Nothing more unless you tick the box above.</p>
                 </div>
               )}
             </div>
