@@ -1,7 +1,8 @@
+import SAMPLE_BOWL from "./sample-bowl.json";
 import React, { useEffect, useRef, useState } from "react";
 
 // App version — bump on every deploy so the running site shows which build is live.
-const APP_VERSION = "v1B.56";
+const APP_VERSION = "v1B.57";
 
 /* ============================================================================
    UNFAIR ADVANTAGE — v1B
@@ -238,6 +239,10 @@ body{
 .details-toggle{ display:flex; flex-direction:column; gap:3px; width:100%; text-align:left; margin:16px 0 4px; padding:14px 16px; background:var(--surface); border:1.5px dashed var(--line); border-radius:var(--radius-md); cursor:pointer; font:inherit; color:var(--ink); }
 .details-toggle-main{ font-family:var(--font-display); font-weight:800; font-size:1rem; color:var(--deep); }
 .details-toggle-sub{ font-size:.86rem; color:var(--muted); line-height:1.35; }
+.sample-btn{ display:block; width:100%; margin-top:12px; padding:11px 12px; border-radius:10px; border:1.5px solid var(--accent); background:#fff; color:#2b1a04; font:inherit; font-family:var(--font-display); font-weight:800; font-size:.95rem; cursor:pointer; }
+.sample-banner{ display:flex; gap:12px; align-items:center; background:var(--accent-soft); border:1.5px solid var(--accent); border-radius:12px; padding:10px 12px; margin:4px 0 14px; font-size:.92rem; line-height:1.35; color:#2b1a04; }
+.sample-banner img{ width:64px; height:64px; object-fit:cover; border-radius:8px; flex:none; }
+.sample-try{ width:100%; }
 .example-card{ margin:18px 0 6px; padding:14px 16px; background:var(--accent-soft); border-radius:var(--radius-md); }
 .example-label{ font-family:var(--font-display); font-weight:800; font-size:.78rem; letter-spacing:.08em; text-transform:uppercase; color:#8a5a12; margin-bottom:8px; }
 .example-body{ display:flex; gap:14px; align-items:center; }
@@ -690,6 +695,7 @@ export default function App() {
   const [loadingMsg, setLoadingMsg] = useState(COMMON_MSGS[0]);
   const [error, setError] = useState(null);
   const [result, setResult] = useState(null);
+  const [isSample, setIsSample] = useState(false);
   const [costInfo, setCostInfo] = useState(null);
   const [timing, setTiming] = useState(null);
   const [consent, setConsent] = useState(null); // { jobId, photoCount }
@@ -781,10 +787,18 @@ export default function App() {
     trackingOff = off;
     trackStep("visit");
   }, [acct]);
+  // Engagement: how long people stay, and whether they scroll down the page at all.
   useEffect(() => {
-    if (phase === "result") trackStep("result_shown");
+    const t1 = setTimeout(() => { if (document.visibilityState === "visible") trackStep("stayed_10s"); }, 10000);
+    const t2 = setTimeout(() => { if (document.visibilityState === "visible") trackStep("stayed_30s"); }, 30000);
+    const onScroll = () => { if (window.scrollY > 250) { trackStep("scrolled_down"); window.removeEventListener("scroll", onScroll); } };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => { clearTimeout(t1); clearTimeout(t2); window.removeEventListener("scroll", onScroll); };
+  }, []);
+  useEffect(() => {
+    if (phase === "result" && !isSample) trackStep("result_shown");
     if (phase === "signin" && signin.reason === "free") trackStep("email_screen");
-  }, [phase, signin.reason]);
+  }, [phase, signin.reason, isSample]);
   useEffect(() => {
     if (window.__pwaPrompt) setInstallPrompt(window.__pwaPrompt);
     const onReady = () => setInstallPrompt(window.__pwaPrompt || null);
@@ -1775,6 +1789,10 @@ export default function App() {
                   <div className="example-line">It actually sold for: <b>$47</b></div>
                 </div>
               </div>
+              <button type="button" className="sample-btn" onClick={() => {
+                trackStep("sample_viewed");
+                setIsSample(true); setResult(SAMPLE_BOWL); setPhase("result"); window.scrollTo(0, 0);
+              }}>See the full result for this bowl &rarr;</button>
             </div>
           )}
 
@@ -1880,6 +1898,12 @@ export default function App() {
       {/* -------------------- RESULT -------------------- */}
       {phase === "result" && result && (
         <div className="screen" style={{ paddingBottom: 84 }}>
+          {isSample && (
+            <div className="sample-banner">
+              <img src="/promo/example-bowl.jpg" alt="" />
+              <div><b>Sample result.</b> This is exactly what PriceThisThing showed for this bowl. It later sold for $47.</div>
+            </div>
+          )}
           <ResultView result={result} />
 
           {showCost && (costInfo || timing) && (
@@ -1933,12 +1957,19 @@ export default function App() {
             </div>
           )}
 
-          {needsFeedback && (
+          {!isSample && needsFeedback && (
             <div ref={feedbackRef} className={flashFeedback ? "flash-attention" : ""}>
               <FeedbackGate fb={fb} setFb={setFb} onSubmit={submitFeedback} count={count} optional={!feedbackRequired} onSkip={() => setNeedsFeedback(false)} />
             </div>
           )}
 
+          {isSample ? (
+          <div className="sticky-price-bar">
+            <button className="dual-btn dual-next sample-try" onClick={() => {
+              setIsSample(false); setResult(null); setPhase("capture"); window.scrollTo(0, 0);
+            }}>Try it on your own item</button>
+          </div>
+          ) : (
           <div className="sticky-price-bar sticky-dual">
             <button
               className={"dual-btn dual-ask" + (followOpen ? " active" : "")}
@@ -1967,6 +1998,7 @@ export default function App() {
                 : (feedbackRequired && needsFeedback ? "Answer Survey to Continue" : "New item")}
             </button>
           </div>
+          )}
         </div>
       )}
 

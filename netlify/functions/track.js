@@ -16,6 +16,10 @@ const OWNER_EMAIL = "karlcrawfordsemail@gmail.com";
 
 const EVENTS = [
   "visit",          // front page opened (once per browser session)
+  "stayed_10s",     // still on the page after 10 seconds
+  "stayed_30s",     // still on the page after 30 seconds
+  "scrolled_down",  // scrolled down the page (more than about a third of a phone screen)
+  "sample_viewed",  // tapped "See a sample result"
   "photo_added",    // first photo added
   "details_opened", // tapped "+ Add details (optional)"
   "price_tapped",   // tapped "Price this item"
