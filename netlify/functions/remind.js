@@ -1,5 +1,6 @@
 // "Not ready yet? Get a reminder" — saves one reminder email to send later.
-// POST { email } -> { ok: true, when }  or  { error }
+// POST { email, sendAt? } -> { ok: true, when }  or  { error }
+// sendAt (ms) is the time the visitor picked; must be 30 min to 14 days from now.
 // The email goes out once, the next morning at 10 AM Eastern (at least 6 hours
 // from now), from netlify/functions/send-reminders.js. Nothing else is sent.
 import { getStore } from "@netlify/blobs";
@@ -36,7 +37,11 @@ export default async (req) => {
   const key = "r_" + crypto.createHash("sha256").update(email).digest("hex").slice(0, 32);
   let existing = null;
   try { existing = await store.get(key, { type: "json" }); } catch { existing = null; }
-  const sendAt = existing && existing.sendAt > Date.now() ? existing.sendAt : nextMorning();
+  const now = Date.now();
+  const picked = Number(body.sendAt);
+  const sendAt = picked >= now + 30 * 60000 && picked <= now + 14 * 86400000
+    ? picked
+    : (existing && existing.sendAt > now ? existing.sendAt : nextMorning());
   await store.setJSON(key, { email, sendAt, created: (existing && existing.created) || Date.now() });
   if (body.optIn === true) await addToList(email, "reminder");
   await notifyOwner(body.optIn === true ? "New reminder signup (also joined tips list)" : "New reminder signup", email);
