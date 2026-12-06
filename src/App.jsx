@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from "react";
 
 // App version — bump on every deploy so the running site shows which build is live.
 const APP_VERSION = "v1B.56";
-try { const rc = { a: "#b9532b", b: "#a8690f", c: "#b42318", d: "#9b1c1c", e: "#82181a", f: "#475569", g: "#334155", h: "cream", n: "#1b2f57" }[new URLSearchParams(location.search).get("rc")]; if (rc === "cream") document.documentElement.classList.add("rc-cream"); else if (rc) document.documentElement.style.setProperty("--rc", rc); } catch { /* ignore */ }
 
 /* ============================================================================
    UNFAIR ADVANTAGE — v1B
@@ -252,10 +251,9 @@ body{
 .remind-choice{ flex:1; display:flex; align-items:center; justify-content:center; text-align:center; min-height:44px; padding:8px 10px; font:inherit; font-family:var(--font-display); font-weight:700; font-size:.92rem; color:var(--deep); background:var(--surface); border:1.5px solid var(--line); border-radius:var(--radius-md); cursor:pointer; text-decoration:none; }
 .remind-choice{ gap:7px; border:none; box-shadow:0 2px 6px rgba(0,0,0,.12); }
 .remind-choice svg{ flex:none; }
-.rc-email{ background:var(--rc, #b9532b); color:#fff; }
+.rc-email{ background:var(--accent-soft); color:#2b1a04; border:1.5px solid var(--accent); }
 .remind-choice{ font-size:1rem; font-weight:700; }
 .rc-email{ font-weight:800; letter-spacing:.01em; -webkit-font-smoothing:antialiased; }
-.rc-cream .rc-email{ background:var(--accent-soft); color:#5c3a06; border:1.5px solid var(--accent); }
 .rc-email.on{ box-shadow:0 0 0 2px var(--deep); }
 .rc-fb{ background:#1877f2; color:#fff; }
 .remind-choice:active{ transform:translateY(1px); }
