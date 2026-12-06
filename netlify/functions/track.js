@@ -36,7 +36,7 @@ const EVENTS = [
   "pixel_loaded",   // Meta Pixel script loaded in this browser
   "pixel_blocked",  // Meta Pixel script was blocked or failed to load
 ];
-const SOURCES = ["facebook", "instagram", "direct", "other"];
+const SOURCES = ["facebook_ad", "facebook", "instagram", "direct", "other"]; // facebook_ad = paid ad links (utm_medium=paid)
 
 const json = (obj, status = 200) =>
   new Response(JSON.stringify(obj), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
