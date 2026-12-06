@@ -2,7 +2,7 @@ import SAMPLE_BOWL from "./sample-bowl.json";
 import React, { useEffect, useRef, useState } from "react";
 
 // App version — bump on every deploy so the running site shows which build is live.
-const APP_VERSION = "v1B.57";
+const APP_VERSION = "v1B.58";
 
 /* ============================================================================
    UNFAIR ADVANTAGE — v1B
@@ -113,14 +113,38 @@ function trafficSource() {
     return src;
   } catch { return "other"; }
 }
+// Meta Pixel (dataset "PriceThisThing website"). Loaded only for normal visitors, never for the
+// owner, subscribers or ?notrack devices. Sends page views and a few on-site steps so ads can be
+// optimized for people who actually use the app. No emails, names or photos are sent.
+const META_PIXEL_ID = "1844285663281055";
+const PIXEL_EVENTS = { photo_added: "PhotoAdded", result_shown: "ValuationShown", stayed_30s: "Stayed30s", sample_viewed: "SampleViewed" };
+let pixelLoaded = false;
+function loadPixel() {
+  if (pixelLoaded || typeof window === "undefined") return;
+  pixelLoaded = true;
+  try {
+    /* eslint-disable */
+    !function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?
+    n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;
+    n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;
+    t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,
+    document,'script','https://connect.facebook.net/en_US/fbevents.js');
+    /* eslint-enable */
+    window.fbq("set", "autoConfig", false, META_PIXEL_ID); // no automatic form/button scraping
+    window.fbq("init", META_PIXEL_ID);
+    window.fbq("track", "PageView");
+  } catch { /* non-fatal */ }
+}
 function trackStep(event) {
   if (trackingOff) return;
+  if (event === "visit") loadPixel();
   try {
     const seen = JSON.parse(sessionStorage.getItem("ua_steps") || "[]");
     if (seen.includes(event)) return;
     seen.push(event);
     sessionStorage.setItem("ua_steps", JSON.stringify(seen));
   } catch { /* still send */ }
+  try { if (PIXEL_EVENTS[event] && window.fbq) window.fbq("trackCustom", PIXEL_EVENTS[event]); } catch { /* non-fatal */ }
   try {
     fetch("/.netlify/functions/track", {
       method: "POST", keepalive: true, headers: { "content-type": "application/json" },
