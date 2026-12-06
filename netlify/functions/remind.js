@@ -6,6 +6,7 @@ import { getStore } from "@netlify/blobs";
 import crypto from "node:crypto";
 import { cleanEmail } from "../lib/allowance.js";
 import { addToList } from "../lib/maillist.js";
+import { notifyOwner } from "../lib/notify.js";
 
 const json = (obj, status = 200) =>
   new Response(JSON.stringify(obj), { status, headers: { "content-type": "application/json" } });
@@ -38,6 +39,7 @@ export default async (req) => {
   const sendAt = existing && existing.sendAt > Date.now() ? existing.sendAt : nextMorning();
   await store.setJSON(key, { email, sendAt, created: (existing && existing.created) || Date.now() });
   if (body.optIn === true) await addToList(email, "reminder");
+  await notifyOwner(body.optIn === true ? "New reminder signup (also joined tips list)" : "New reminder signup", email);
   console.log(`[REMIND] saved, sends ${new Date(sendAt).toISOString()}`);
   return json({ ok: true, when: sendAt });
 };

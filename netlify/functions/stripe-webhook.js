@@ -3,6 +3,7 @@
 // Events to send: checkout.session.completed, invoice.paid,
 //   customer.subscription.updated, customer.subscription.deleted, charge.refunded
 import { getStore } from "@netlify/blobs";
+import { notifyOwner } from "../lib/notify.js";
 import { getJSON, accountKey, customerKey, cleanEmail, planFromPrice, PACK_SIZE, PACK_DAYS } from "../lib/allowance.js";
 import { stripe, verifySignature, periodEnd } from "../lib/stripe.js";
 
@@ -44,6 +45,7 @@ export default async (req) => {
           const fields = { packs: [...packs, { id: o.id, pi: o.payment_intent || null, total: PACK_SIZE, used: 0, bought: new Date().toISOString(), expires: new Date(Date.now() + PACK_DAYS * 86400000).toISOString() }] };
           if (o.customer) fields.customerId = (acct && acct.customerId) || o.customer;
           await update(email, fields, o.customer || null);
+          await notifyOwner("Purchase: 10 valuations ($4.99)", email);
         }
       }
     } else if (event.type === "checkout.session.completed" && o.mode === "subscription") {
@@ -55,6 +57,7 @@ export default async (req) => {
         status: sub ? sub.status : "active", periodEnd: periodEnd(sub),
         cancelAtPeriodEnd: !!(sub && sub.cancel_at_period_end),
       }, o.customer);
+      await notifyOwner("New subscription: " + planFromPrice(subPrice), email);
     } else if (event.type === "invoice.paid") {
       const email = await findEmail(o.customer, o.customer_email);
       const acct = email ? await getJSON(getStore({ name: "accounts", consistency: "strong" }), accountKey(email)) : null;
@@ -98,6 +101,7 @@ export default async (req) => {
     } else if (event.type === "customer.subscription.deleted") {
       const email = await findEmail(o.customer, o.metadata && o.metadata.email);
       await update(email, { status: "canceled", plan: "none", cancelAtPeriodEnd: false }, o.customer);
+      await notifyOwner("Subscription ended", email);
     }
     await events.setJSON(event.id, { type: event.type, at: new Date().toISOString() });
     return new Response("ok");

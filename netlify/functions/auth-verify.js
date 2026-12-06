@@ -1,6 +1,7 @@
 // Step 2 of sign-in: checks the 6-digit code and returns a session token.
 // POST { email, code }  ->  { token, email }  or  { error }
 import { getStore } from "@netlify/blobs";
+import { notifyOwner } from "../lib/notify.js";
 import crypto from "node:crypto";
 import { cleanEmail, getJSON, accountKey, hashCode } from "../lib/allowance.js";
 
@@ -35,7 +36,7 @@ export default async (req) => {
     const accounts = getStore({ name: "accounts", consistency: "strong" });
     const aKey = accountKey(email);
     const acct = await getJSON(accounts, aKey);
-    if (!acct) await accounts.setJSON(aKey, { email, created: new Date().toISOString(), freeUsed: 0 });
+    if (!acct) { await accounts.setJSON(aKey, { email, created: new Date().toISOString(), freeUsed: 0 }); await notifyOwner("New account (signed in with email)", email); }
 
     const token = crypto.randomBytes(24).toString("hex");
     await getStore({ name: "sessions", consistency: "strong" }).setJSON("s_" + token, { email, created: new Date().toISOString() });

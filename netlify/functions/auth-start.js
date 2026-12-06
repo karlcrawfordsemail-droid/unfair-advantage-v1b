@@ -6,6 +6,7 @@ import { getStore } from "@netlify/blobs";
 import crypto from "node:crypto";
 import { cleanEmail, getJSON, hashCode } from "../lib/allowance.js";
 import { addToList } from "../lib/maillist.js";
+import { notifyOwner } from "../lib/notify.js";
 
 const CODE_TTL_MS = 10 * 60 * 1000;
 const MAX_SENDS_PER_HOUR = 5;
@@ -45,7 +46,7 @@ export default async (req) => {
       return json({ error: "Couldn't send the code. Check the email address and try again." }, 502);
     }
 
-    if (optIn === true) await addToList(email, "signin");
+    if (optIn === true) { await addToList(email, "signin"); await notifyOwner("Joined tips list (at sign-in)", email); }
     await store.setJSON(key, {
       codeHash: hashCode(email, code),
       expires: Date.now() + CODE_TTL_MS,
