@@ -2,7 +2,7 @@ import SAMPLE_BOWL from "./sample-bowl.json";
 import React, { useEffect, useRef, useState } from "react";
 
 // App version — bump on every deploy so the running site shows which build is live.
-const APP_VERSION = "v1B.59";
+const APP_VERSION = "v1B.60";
 
 /* ============================================================================
    UNFAIR ADVANTAGE — v1B
@@ -146,6 +146,8 @@ function trackStep(event) {
     sessionStorage.setItem("ua_steps", JSON.stringify(seen));
   } catch { /* still send */ }
   try { if (PIXEL_EVENTS[event] && window.fbq) window.fbq("trackCustom", PIXEL_EVENTS[event]); } catch { /* non-fatal */ }
+  // Standard event Meta can optimize ads for right away: a first photo = starting the free trial.
+  try { if (event === "photo_added" && window.fbq) window.fbq("track", "StartTrial"); } catch { /* non-fatal */ }
   try {
     fetch("/.netlify/functions/track", {
       method: "POST", keepalive: true, headers: { "content-type": "application/json" },
