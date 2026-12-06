@@ -2,7 +2,7 @@ import SAMPLE_BOWL from "./sample-bowl.json";
 import React, { useEffect, useRef, useState } from "react";
 
 // App version — bump on every deploy so the running site shows which build is live.
-const APP_VERSION = "v1B.58";
+const APP_VERSION = "v1B.59";
 
 /* ============================================================================
    UNFAIR ADVANTAGE — v1B
@@ -127,7 +127,8 @@ function loadPixel() {
     !function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?
     n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;
     n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;
-    t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,
+    t.src=v;t.onload=function(){trackStep("pixel_loaded")};t.onerror=function(){trackStep("pixel_blocked")};
+    s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,
     document,'script','https://connect.facebook.net/en_US/fbevents.js');
     /* eslint-enable */
     window.fbq("set", "autoConfig", false, META_PIXEL_ID); // no automatic form/button scraping

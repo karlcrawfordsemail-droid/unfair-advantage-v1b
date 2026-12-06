@@ -33,6 +33,8 @@ const EVENTS = [
   "remind_opened",  // tapped "Not ready yet? Get a reminder"
   "remind_set",     // saved a reminder email
   "fb_follow",      // tapped "Follow on Facebook"
+  "pixel_loaded",   // Meta Pixel script loaded in this browser
+  "pixel_blocked",  // Meta Pixel script was blocked or failed to load
 ];
 const SOURCES = ["facebook", "instagram", "direct", "other"];
 
