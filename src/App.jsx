@@ -2,7 +2,7 @@ import SAMPLE_BOWL from "./sample-bowl.json";
 import React, { useEffect, useRef, useState } from "react";
 
 // App version — bump on every deploy so the running site shows which build is live.
-const APP_VERSION = "v1B.63";
+const APP_VERSION = "v1B.63.1";
 
 /* ============================================================================
    UNFAIR ADVANTAGE — v1B
@@ -25,7 +25,7 @@ const PLANS = [
 ];
 // Family price: 50% off, applied at checkout by the server (STRIPE_FAMILY_COUPON).
 // These must match what Stripe charges after the discount.
-const FAMILY_PRICE = { basic: "$5.00", pro: "$7.50", pack10: "$2.50" };
+const FAMILY_PRICE = { basic: "$4.99", pro: "$7.49", pack10: "$2.49" };
 // Testing: require quick feedback before the next valuation unlocks.
 // Set to false at launch — the follow-up stays, feedback becomes optional/gone.
 const REQUIRE_FEEDBACK = true;
