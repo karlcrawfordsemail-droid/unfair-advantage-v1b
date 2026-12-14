@@ -71,6 +71,19 @@ export async function emailFromToken(token) {
   return s && s.email ? s.email : "";
 }
 
+// True when this signed-in email may buy at the family price: the key is a
+// per-person family key, or a shared family link this email has joined.
+export async function familyPriceFor(key, email) {
+  const k = cleanKey(key);
+  if (!k || !email) return false;
+  if (list(process.env.UA_FAMILY_KEYS, cleanKey).includes(k)) return true;
+  if (!list(process.env.UA_FAMILY_SHARED_KEYS, cleanKey).includes(k)) return false;
+  const rec = (await getJSON(getStore({ name: "usage", consistency: "strong" }), "fshared_" + k)) || {};
+  const members = Array.isArray(rec.members) ? rec.members : [];
+  if (members.includes(memberHash(email))) return true;
+  return members.length < familySharedCap(); // room left on the link: they'd be let in anyway
+}
+
 export function subscriptionActive(acct) {
   if (!acct || !acct.subscriptionId) return false;
   return ["active", "trialing", "past_due"].includes(acct.status);
@@ -82,7 +95,15 @@ export async function resolve({ deviceId, key, token }) {
   const dev = cleanDeviceId(deviceId);
   if (k && list(process.env.UA_UNLIMITED_KEYS, cleanKey).includes(k)) return { mode: "unlimited", key: k, dev };
   if (dev && list(process.env.UA_UNLIMITED_DEVICES, cleanDeviceId).includes(dev)) return { mode: "unlimited", dev };
-  if (k && list(process.env.UA_FAMILY_KEYS, cleanKey).includes(k)) return { mode: "family", key: k, dev };
+  if (k && list(process.env.UA_FAMILY_KEYS, cleanKey).includes(k)) {
+    // A family member who later subscribes (at the family price) counts as a subscriber.
+    const fEmail = await emailFromToken(token);
+    if (fEmail) {
+      const fAcct = (await getJSON(getStore({ name: "accounts", consistency: "strong" }), accountKey(fEmail))) || { email: fEmail };
+      if (subscriptionActive(fAcct)) return { mode: "subscriber", email: fEmail, acct: fAcct, dev, devUsed: ANON_FREE, familyKey: k };
+    }
+    return { mode: "family", key: k, dev, familyKey: k, ...(fEmail ? { email: fEmail } : {}) };
+  }
 
   const usage = getStore({ name: "usage", consistency: "strong" });
   const devRec = dev ? await getJSON(usage, "dev_" + dev) : null;
@@ -92,13 +113,13 @@ export async function resolve({ deviceId, key, token }) {
   if (shared && !email) return { mode: "family_signin", key: shared, dev, devRec, devUsed };
   if (email) {
     const acct = (await getJSON(getStore({ name: "accounts", consistency: "strong" }), accountKey(email))) || { email };
-    if (subscriptionActive(acct)) return { mode: "subscriber", email, acct, dev, devRec, devUsed };
+    if (subscriptionActive(acct)) return { mode: "subscriber", email, acct, dev, devRec, devUsed, ...(shared ? { familyKey: shared } : {}) };
     if (shared) {
       const m = memberHash(email);
       const rec = (await getJSON(usage, "fshared_" + shared)) || {};
       const members = Array.isArray(rec.members) ? rec.members : [];
       if (members.includes(m) || members.length < familySharedCap()) {
-        return { mode: "family", key: shared, famId: shared + "-m-" + m, member: m, sharedNew: !members.includes(m), email, dev };
+        return { mode: "family", key: shared, familyKey: shared, famId: shared + "-m-" + m, member: m, sharedNew: !members.includes(m), email, dev };
       }
       // Link is full: this person gets the normal free valuations.
     }
@@ -110,6 +131,7 @@ export async function resolve({ deviceId, key, token }) {
 // Plain summary for the screen.
 export async function summarize(r) {
   const out = { mode: r.mode, email: r.email || "", allowed: true, remaining: null, limit: null, needs: null };
+  if (r.familyKey) out.familyPrice = true; // checkout applies the family discount (account.js)
   if (r.mode === "unlimited") { out.unlimited = true; return out; }
   if (r.mode === "family_signin") {
     // Shared family link, not signed in yet: sign in first to get your own 20.

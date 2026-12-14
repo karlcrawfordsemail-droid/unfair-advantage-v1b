@@ -2,7 +2,7 @@ import SAMPLE_BOWL from "./sample-bowl.json";
 import React, { useEffect, useRef, useState } from "react";
 
 // App version — bump on every deploy so the running site shows which build is live.
-const APP_VERSION = "v1B.62";
+const APP_VERSION = "v1B.63";
 
 /* ============================================================================
    UNFAIR ADVANTAGE — v1B
@@ -23,6 +23,9 @@ const PLANS = [
   { id: "pro", name: "Pro", price: "$14.99", per: "a month", detail: "50 valuations a month. Unused valuations don't carry over to the next month. Cancel anytime." },
   { id: "pack10", name: "10 Valuations", price: "$4.99", per: "one time", detail: "10 valuations, good for 12 months. No subscription — a one-time top-up." },
 ];
+// Family price: 50% off, applied at checkout by the server (STRIPE_FAMILY_COUPON).
+// These must match what Stripe charges after the discount.
+const FAMILY_PRICE = { basic: "$5.00", pro: "$7.50", pack10: "$2.50" };
 // Testing: require quick feedback before the next valuation unlocks.
 // Set to false at launch — the follow-up stays, feedback becomes optional/gone.
 const REQUIRE_FEEDBACK = true;
@@ -962,7 +965,7 @@ export default function App() {
   // Sends the person to the right screen when they're out of valuations.
   const routeNeeds = (needs, u) => {
     if (needs === "signin") { setSignin((s) => ({ ...s, step: "email", code: "", err: "", reason: u && u.familyInvite ? "family" : "free" })); setPhase("signin"); }
-    else if (needs === "subscribe" || needs === "month_done") { setPlanErr(""); setPlansBrowse(false); setPhase("subscribe"); }
+    else if (needs === "subscribe" || needs === "month_done" || needs === "family_done") { setPlanErr(""); setPlansBrowse(false); setPhase("subscribe"); }
     else setPhase("limit");
   };
 
@@ -1021,7 +1024,7 @@ export default function App() {
   const accountAction = async (action, plan, packId) => {
     setPlanBusy(plan || action); setPlanErr("");
     try {
-      const { ok, data } = await postJSON("/.netlify/functions/account", { token: getToken(), action, plan, packId });
+      const { ok, data } = await postJSON("/.netlify/functions/account", { token: getToken(), action, plan, packId, key: getAccessKey() });
       if (data && data.signedOut) {
         setToken(""); await refreshAccount(); setPlanBusy(false);
         // A not-signed-in person who tapped a plan: send them to email entry
@@ -1039,7 +1042,7 @@ export default function App() {
       if (action === "refund") {
         setConfirmRefund("");
         await refreshAccount();
-        setNotice("Refunded $4.99. It goes back to your card in 5 to 10 business days.");
+        setNotice(`Refunded ${acct && acct.familyPrice ? FAMILY_PRICE.pack10 : "$4.99"}. It goes back to your card in 5 to 10 business days.`);
         setPlanBusy(false);
         return;
       }
@@ -2149,9 +2152,16 @@ export default function App() {
             {acct && acct.mode === "subscriber" ? (
               <p>
                 Your plan: <strong>{acct.plan === "pro" ? "Pro" : "Basic"}</strong> &mdash;{" "}
-                {acct.plan === "pro" ? "$14.99" : "$9.99"}/month, {acct.limit} valuations a month.{" "}
+                {acct.familyPrice
+                  ? `${FAMILY_PRICE[acct.plan === "pro" ? "pro" : "basic"]}/month (family price, 50% off the regular ${acct.plan === "pro" ? "$14.99" : "$9.99"})`
+                  : `${acct.plan === "pro" ? "$14.99" : "$9.99"}/month`}, {acct.limit} valuations a month.{" "}
                 You have {acct.monthLeft} of {acct.limit} left this month{acct.packLeft ? ` plus ${acct.packLeft} more` : ""}.
                 {acct.cancelAtPeriodEnd ? ` Your plan ends on ${fmtDate(acct.periodEnd)} — you keep your valuations until then.` : ""}
+              </p>
+            ) : acct && acct.familyPrice ? (
+              <p>
+                {plansBrowse ? "" : "You've used your free family valuations. "}
+                As family, you pay half the regular price. The only reason there's any charge is to cover what it costs to run each valuation.
               </p>
             ) : (
               <p>{plansBrowse
@@ -2173,8 +2183,17 @@ export default function App() {
                   <div className={"plan-card" + (isCurrent ? " plan-current" : "")} key={pl.id}>
                     <div className="plan-head">
                       <span className="plan-name">{pl.name}{isCurrent && <span className="plan-badge">Current plan</span>}</span>
-                      <span className="plan-price">{pl.price} <small>{pl.per}</small></span>
+                      {acct && acct.familyPrice ? (
+                        <span className="plan-price">
+                          <s style={{ color: "var(--muted)", fontWeight: 400 }}>{pl.price}</s> {FAMILY_PRICE[pl.id]} <small>{pl.per}</small>
+                        </span>
+                      ) : (
+                        <span className="plan-price">{pl.price} <small>{pl.per}</small></span>
+                      )}
                     </div>
+                    {acct && acct.familyPrice && (
+                      <p className="plan-detail" style={{ marginBottom: 4 }}><strong>Family price: 50% off</strong> the regular {pl.price}.</p>
+                    )}
                     <p className="plan-detail">{pl.detail}</p>
                     <button
                       className={isCurrent ? "plan-current-btn" : "primary-button"}
@@ -2192,7 +2211,7 @@ export default function App() {
               <div className="cancel-row" key={rp.id}>
                 {confirmRefund === rp.id ? (
                   <span>
-                    Refund $4.99 and remove these 10 valuations?{" "}
+                    Refund {acct.familyPrice ? FAMILY_PRICE.pack10 : "$4.99"} and remove these 10 valuations?{" "}
                     <button className="link-btn" disabled={!!planBusy} onClick={() => accountAction("refund", "", rp.id)}>
                       {planBusy === "refund" ? "Refunding…" : "Yes, refund"}
                     </button>

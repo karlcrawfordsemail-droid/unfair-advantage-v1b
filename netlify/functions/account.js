@@ -7,9 +7,10 @@
 //   action "manage"   -> { url }  Stripe portal (card updates only now)
 //   action "refund", packId               -> { ok }  refund an unused 10-Pack (14 days)
 //   action "signout"  -> { ok }
-// Env: STRIPE_SECRET_KEY, STRIPE_PRICE_BASIC, STRIPE_PRICE_PRO, STRIPE_PRICE_PACK10 (price_...).
+// Env: STRIPE_SECRET_KEY, STRIPE_PRICE_BASIC, STRIPE_PRICE_PRO, STRIPE_PRICE_PACK10 (price_...),
+// STRIPE_FAMILY_COUPON (coupon id; 50% off, applied automatically for family keys, no promo field).
 import { getStore } from "@netlify/blobs";
-import { emailFromToken, getJSON, accountKey, subscriptionActive, refundablePacks } from "../lib/allowance.js";
+import { emailFromToken, getJSON, accountKey, subscriptionActive, refundablePacks, familyPriceFor } from "../lib/allowance.js";
 import { stripe } from "../lib/stripe.js";
 
 const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { "content-type": "application/json" } });
@@ -17,7 +18,7 @@ const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, 
 export default async (req) => {
   if (req.method !== "POST") return new Response("Method not allowed", { status: 405 });
   try {
-    const { token, action, plan, packId } = await req.json();
+    const { token, action, plan, packId, key } = await req.json();
     const email = await emailFromToken(token);
     if (!email) return json({ error: "Please sign in again.", signedOut: true }, 401);
     const origin = new URL(req.url).origin;
@@ -45,7 +46,12 @@ export default async (req) => {
         client_reference_id: email,
         metadata: { email, kind: which },
       };
-      if (which !== "pack10") params.subscription_data = { metadata: { email } };
+      // Family price: the discount is applied here, so no promo-code field is ever shown.
+      if (process.env.STRIPE_FAMILY_COUPON && (await familyPriceFor(key, email))) {
+        params.discounts = { 0: { coupon: process.env.STRIPE_FAMILY_COUPON } };
+        params.metadata.family = "1";
+      }
+      if (which !== "pack10") params.subscription_data = { metadata: { email, ...(params.metadata.family ? { family: "1" } : {}) } };
       if (acct.customerId) params.customer = acct.customerId;
       else if (which === "pack10") { params.customer_email = email; params.customer_creation = "always"; }
       else params.customer_email = email;
