@@ -6,7 +6,8 @@ import { resolve, summarize, consume, releaseTicket } from "../lib/allowance.js"
 //   consume -> uses one valuation and returns a ticket for start-valuation-background
 //   release -> gives back a ticket that never started a valuation (upload failed, etc.)
 // The rules live in netlify/lib/allowance.js.
-// Env vars: UA_UNLIMITED_KEYS, UA_UNLIMITED_DEVICES, UA_FAMILY_KEYS (comma-separated).
+// Env vars: UA_UNLIMITED_KEYS, UA_UNLIMITED_DEVICES, UA_FAMILY_KEYS, UA_FAMILY_SHARED_KEYS (comma-separated),
+// UA_FAMILY_SHARED_CAP (people per shared family link, default 25).
 // Every open is logged on the device's entry (lastSeen, phone) so a specific
 // person's entry can be found by when they opened the app.
 
@@ -45,7 +46,7 @@ export default async (req) => {
         const ua = req.headers.get("user-agent") || "";
         const rec = (await getStore({ name: "usage", consistency: "strong" }).get("dev_" + r.dev, { type: "json" })) || {};
         const extra = r.mode === "unlimited" ? (r.key ? { keyHolder: r.key } : { unlimitedDevice: true })
-          : r.mode === "family" ? { familyKey: r.key } : r.email ? { email: r.email } : {};
+          : r.mode === "family" ? { familyKey: r.key, ...(r.email ? { email: r.email } : {}) } : r.email ? { email: r.email } : {};
         await getStore({ name: "usage", consistency: "strong" }).setJSON("dev_" + r.dev, {
           used: 0, ...rec, lastSeen: now.toISOString(), lastSeenEastern: easternTime(now),
           phone: phoneType(ua), userAgent: ua.slice(0, 300), ...extra,

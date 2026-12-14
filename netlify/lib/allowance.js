@@ -5,6 +5,9 @@
 //   1. Personal unlimited key (UA_UNLIMITED_KEYS)           -> unlimited
 //   2. Whitelisted device id (UA_UNLIMITED_DEVICES)         -> unlimited
 //   3. Family key (UA_FAMILY_KEYS)                          -> 20 per key
+//   3b. Shared family link (UA_FAMILY_SHARED_KEYS)          -> sign in with email,
+//       then 20 per email; at most UA_FAMILY_SHARED_CAP people (default 25)
+//       per link. Past the cap, people get the normal free valuations.
 //   4. Signed-in subscriber (Basic 25 / Pro 50 per billing month),
 //      then any 10-Pack credits once the month's are used
 //   5. Signed-in, not subscribed                            -> 2 free per email,
@@ -17,6 +20,8 @@ import crypto from "node:crypto";
 export const ANON_FREE = 1;        // first valuation, no sign-in
 export const EMAIL_FREE = 2;       // after entering an email
 export const FAMILY_LIMIT = 20;
+const familySharedCap = () => { const n = parseInt(process.env.UA_FAMILY_SHARED_CAP, 10); return n > 0 ? n : 25; };
+const memberHash = (email) => crypto.createHash("sha256").update("fam:" + email).digest("hex").slice(0, 16);
 export const BASIC_LIMIT = 25;     // per billing month
 export const PRO_LIMIT = 50;       // per billing month
 export const PACK_SIZE = 10;
@@ -83,9 +88,20 @@ export async function resolve({ deviceId, key, token }) {
   const devRec = dev ? await getJSON(usage, "dev_" + dev) : null;
   const devUsed = !dev ? ANON_FREE : devRec && typeof devRec.used === "number" ? devRec.used : 0;
   const email = await emailFromToken(token);
+  const shared = k && list(process.env.UA_FAMILY_SHARED_KEYS, cleanKey).includes(k) ? k : "";
+  if (shared && !email) return { mode: "family_signin", key: shared, dev, devRec, devUsed };
   if (email) {
     const acct = (await getJSON(getStore({ name: "accounts", consistency: "strong" }), accountKey(email))) || { email };
     if (subscriptionActive(acct)) return { mode: "subscriber", email, acct, dev, devRec, devUsed };
+    if (shared) {
+      const m = memberHash(email);
+      const rec = (await getJSON(usage, "fshared_" + shared)) || {};
+      const members = Array.isArray(rec.members) ? rec.members : [];
+      if (members.includes(m) || members.length < familySharedCap()) {
+        return { mode: "family", key: shared, famId: shared + "-m-" + m, member: m, sharedNew: !members.includes(m), email, dev };
+      }
+      // Link is full: this person gets the normal free valuations.
+    }
     return { mode: "free_email", email, acct, dev, devRec, devUsed };
   }
   return { mode: "anon", dev, devRec, devUsed };
@@ -95,8 +111,13 @@ export async function resolve({ deviceId, key, token }) {
 export async function summarize(r) {
   const out = { mode: r.mode, email: r.email || "", allowed: true, remaining: null, limit: null, needs: null };
   if (r.mode === "unlimited") { out.unlimited = true; return out; }
+  if (r.mode === "family_signin") {
+    // Shared family link, not signed in yet: sign in first to get your own 20.
+    out.allowed = false; out.remaining = 0; out.limit = FAMILY_LIMIT; out.needs = "signin"; out.familyInvite = true;
+    return out;
+  }
   if (r.mode === "family") {
-    const f = await getJSON(getStore({ name: "usage", consistency: "strong" }), "family_" + r.key.replace(/[^a-z0-9_-]/g, "").slice(0, 64));
+    const f = await getJSON(getStore({ name: "usage", consistency: "strong" }), "family_" + (r.famId || r.key).replace(/[^a-z0-9_-]/g, "").slice(0, 64));
     const used = f && typeof f.used === "number" ? f.used : 0;
     out.family = true; out.limit = FAMILY_LIMIT; out.remaining = Math.max(0, FAMILY_LIMIT - used);
     if (!out.remaining) { out.allowed = false; out.needs = "family_done"; }
@@ -170,7 +191,14 @@ export async function consume(r) {
   else if (r.mode === "free_email" && r.devUsed < ANON_FREE) bucket = "dev";
   else if (r.mode === "free_email") bucket = "pack";
   else bucket = "dev"; // not signed in
-  const id = { key: r.key || "", dev: r.dev || "", email: r.email || "" };
+  const id = { key: (r.mode === "family" && r.famId) || r.key || "", dev: r.dev || "", email: r.email || "" };
+  if (r.mode === "family" && r.sharedNew) {
+    // First valuation through the shared family link: add this person to the link's list.
+    const usage = getStore({ name: "usage", consistency: "strong" });
+    const rec = (await getJSON(usage, "fshared_" + r.key)) || {};
+    const members = Array.isArray(rec.members) ? rec.members : [];
+    if (!members.includes(r.member)) await usage.setJSON("fshared_" + r.key, { ...rec, members: [...members, r.member], at: new Date().toISOString() });
+  }
   if (bucket === "pack") id.packId = livePacks(r.acct)[0].id;
   await adjust(bucket, id, +1);
   if (r.mode !== "unlimited") s.remaining -= 1;

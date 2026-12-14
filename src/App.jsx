@@ -2,7 +2,7 @@ import SAMPLE_BOWL from "./sample-bowl.json";
 import React, { useEffect, useRef, useState } from "react";
 
 // App version — bump on every deploy so the running site shows which build is live.
-const APP_VERSION = "v1B.61";
+const APP_VERSION = "v1B.62";
 
 /* ============================================================================
    UNFAIR ADVANTAGE — v1B
@@ -908,6 +908,8 @@ export default function App() {
         }
       } catch { /* ignore */ }
       const u = await refreshAccount();
+      // Opened the shared family link and not signed in yet: ask for the email first.
+      if (u && u.familyInvite && !checkout) routeNeeds("signin", u);
       if (checkout === "cancel") setNotice("Payment canceled. You weren't charged.");
       if (checkout === "success") {
         // Stripe confirms the payment to the server a few seconds after it goes through.
@@ -958,8 +960,8 @@ export default function App() {
   const openFeedback = () => { prevPhaseRef.current = phase; setFbFree({ text: "", sent: false, busy: false }); setPhase("feedback"); };
 
   // Sends the person to the right screen when they're out of valuations.
-  const routeNeeds = (needs) => {
-    if (needs === "signin") { setSignin((s) => ({ ...s, step: "email", code: "", err: "", reason: "free" })); setPhase("signin"); }
+  const routeNeeds = (needs, u) => {
+    if (needs === "signin") { setSignin((s) => ({ ...s, step: "email", code: "", err: "", reason: u && u.familyInvite ? "family" : "free" })); setPhase("signin"); }
     else if (needs === "subscribe" || needs === "month_done") { setPlanErr(""); setPlansBrowse(false); setPhase("subscribe"); }
     else setPhase("limit");
   };
@@ -1459,7 +1461,7 @@ export default function App() {
       return;
     }
     if (!u || u.error) { setError("Couldn't start the valuation. Try again."); return; }
-    if (u.allowed === false) { setAcct(u); routeNeeds(u.needs); return; }
+    if (u.allowed === false) { setAcct(u); routeNeeds(u.needs, u); return; }
     ticketRef.current = u.ticket || null;
     setAcct(u);
     runPipeline({});
@@ -2036,7 +2038,12 @@ export default function App() {
           <div className="acct-box">
             {signin.step === "email" ? (
               <>
-                {signin.reason === "free" ? (
+                {signin.reason === "family" ? (
+                  <>
+                    <h3>Your family valuations</h3>
+                    <p>Enter your email and we'll send you a 6-digit code. You'll get {(acct && acct.limit) || 20} free valuations of your own. No password needed.</p>
+                  </>
+                ) : signin.reason === "free" ? (
                   <>
                     <h3>Get 2 more free valuations</h3>
                     <p>Enter your email and we'll send you a 6-digit code. No password needed. Already subscribed? Use that email to sign in.</p>
@@ -2066,12 +2073,12 @@ export default function App() {
                 <button className="primary-button" disabled={signin.busy || !signin.email.trim()} onClick={sendCode}>
                   {signin.busy ? "Sending\u2026" : "Send code"}
                 </button>
-                {signin.reason === "free" && (
+                {(signin.reason === "free" || signin.reason === "family") && (
                   <div className="acct-links">
                     <button className="link-btn" onClick={() => { trackStep("not_now"); setPhase("capture"); }}>Not now</button>
                   </div>
                 )}
-                {signin.reason !== "free" && (
+                {signin.reason !== "free" && signin.reason !== "family" && (
                   <div className="acct-links">
                     <button className="link-btn" onClick={() => setPhase(signin.reason === "buy" ? "subscribe" : "capture")}>
                       {signin.reason === "buy" ? "Back to plans" : "Cancel"}
