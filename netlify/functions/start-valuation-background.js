@@ -110,6 +110,23 @@ SCENARIOS: include whenever a specific checkable condition would meaningfully ch
 WHOLESALE RULE: walkAway (shown to the user as "Wholesale — what to pay") is what a reseller should pay to make a real profit. Pair the ends: wholesale LOW goes with retail LOW, wholesale HIGH with retail HIGH. Each end is between ONE-THIRD and ONE-HALF of the matching retail end — never more than half. Choose the fraction by how hard the item is to sell: about one-half for items that sell quickly and easily (steady demand, easy to carry or ship, clear identity); about one-third for slower or harder sellers (niche buyers, bulky or fragile, costly to ship, low-dollar items where fees and effort eat the margin, unconfirmed identity). Apply the same rule to each scenario's walkAway. Example: retail $15-25 for a slow-moving common item → wholesale $5-8.
 Give RANGES, never single points. Honesty about uncertainty beats a confident wrong number.`;
 
+// Jewelry rules (v1B.65). OFF by default: with them off, the instructions sent
+// for every valuation are exactly what they were before. Turned on for one
+// valuation by opening the app with ?jewelry=1 (owner testing), or for everyone
+// by setting the Netlify env var JEWELRY_RULES=on. They are sent as their own
+// block after the cached main instructions, so the cache is not disturbed.
+const JEWELRY_RULES = `JEWELRY RULES — apply ONLY when the item is jewelry (rings, necklaces, pendants, brooches, pins, earrings, bracelets, cameos, cufflinks, watches worn as jewelry) or a loose gemstone. For every other kind of item, ignore this block completely and follow the main instructions exactly as written.
+1. COSTUME OR FINE: first decide whether the piece is costume jewelry (base metal, glass, rhinestones, plastics; value from maker, design and condition) or fine jewelry (gold, platinum or sterling with genuine gemstones; value from metal and stones). Say which in the reasoning, and why.
+2. COSTUME JEWELRY: price it directly, the way the main instructions say, from the maker's signature, design, era and condition. A readable signature (e.g. Trifari, Eisenberg, Miriam Haskell, Weiss, Coro, Juliana-attributed) is the main value driver; read it carefully.
+3. FINE JEWELRY — STONES: never state a diamond's or gemstone's clarity, color grade, cut grade, carat weight, or whether it is natural, lab-grown, treated or a simulant as fact from photos. These need a loupe, measurements or testing. Price the headline on what the photos can show, and put the price-moving unknowns in scenarios (e.g. "If the stone tests as natural diamond" vs. "If it is cubic zirconia or glass").
+4. FINE JEWELRY — METAL: solid gold, gold-filled and plated look alike in photos. Treat the metal as confirmed only when a stamp is readable (10k/14k/18k/417/585/750, PLAT/950, 925/STERLING) or the user states it was tested. If the metal is unconfirmed, the headline must not assume solid gold; give the solid-gold price as a scenario.
+5. TELL THEM WHAT TO CHECK: in cantVerify, name the specific checks that would settle the price: the stamp inside the band or on the clasp, a jeweler's acid or electronic metal test, a gemologist or jeweler checking the stone. Say that a jeweler can usually check metal and stone in a few minutes.
+6. CONFIDENCE: fine jewelry with unconfirmed metal or stones is Moderate at most, and Low when both are unconfirmed. Costume jewelry follows the main confidence rules.
+7. CLARIFICATION GATE: the user usually cannot test metal or stones at home, so do NOT pause to ask about them; use scenarios and cantVerify instead. Pause only when a stamp or signature is visible but unreadable, as the main instructions already say.`;
+function jewelryRulesOn(flag) {
+  return flag === true || String(process.env.JEWELRY_RULES || "").toLowerCase() === "on";
+}
+
 // --- Wholesale enforcement (shared logic also lives in followup.js) ---
 function parseRange(s) {
   if (typeof s !== "string") return null;
@@ -197,7 +214,7 @@ export default async (req) => {
     // We read them back here. This keeps this background function's request
     // body far under the 256KB background-function limit.
     const body = await req.json();
-    const { notes, mode, zip, photoCount, forceLane, clarification, priorKlass, modelTest } = body;
+    const { notes, mode, zip, photoCount, forceLane, clarification, priorKlass, modelTest, jewelryTest } = body;
     jobId = body.jobId;
 
     if (!jobId) {
@@ -251,6 +268,10 @@ export default async (req) => {
       { type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } },
       { type: "text", text: "USER CONTEXT:\n" + modeLine + (zipLine ? "\n" + zipLine : "") },
     ];
+    if (jewelryRulesOn(jewelryTest)) {
+      system.splice(1, 0, { type: "text", text: JEWELRY_RULES });
+      console.log("[JEWELRY] rules on for this valuation");
+    }
 
     const countLine =
       photos.length > 1
