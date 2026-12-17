@@ -21,7 +21,7 @@ function build(email, subject, text, from) {
 PriceThisThing (Crawford Marketing)
 ${MAIL_ADDRESS}
 
-You're getting this because you ticked "Also send me occasional pricing tips and offers" at pricethisthing.com.
+You're getting this because you asked for pricing tips at pricethisthing.com.
 Unsubscribe: ${link}`;
   return {
     from, to: [email], subject, text: text + footer,

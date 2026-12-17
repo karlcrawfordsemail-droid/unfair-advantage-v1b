@@ -2,7 +2,7 @@ import SAMPLE_BOWL from "./sample-bowl.json";
 import React, { useEffect, useRef, useState } from "react";
 
 // App version — bump on every deploy so the running site shows which build is live.
-const APP_VERSION = "v1B.63.1";
+const APP_VERSION = "v1B.64";
 
 /* ============================================================================
    UNFAIR ADVANTAGE — v1B
@@ -92,6 +92,14 @@ async function postJSON(path, body) {
   let data = {};
   try { data = await r.json(); } catch { /* empty */ }
   return { ok: r.ok, data };
+}
+// "your Fenton hobnail vase" for the tips card; falls back when the name is long or missing.
+function tipsItemLabel(id) {
+  const s = String(id || "").trim();
+  if (!s) return "this";
+  if (s.length <= 40) return "your " + s;
+  const head = s.split(/[,(\u2014\u2013-]/)[0].trim();
+  return head && head.length <= 40 ? "your " + head : "this";
 }
 function fmtDate(iso) {
   try { return new Date(iso).toLocaleDateString("en-US", { month: "long", day: "numeric" }); } catch { return ""; }
@@ -296,6 +304,14 @@ body{
 .remind-form{ margin-top:8px; }
 .optin{ display:flex; gap:8px; align-items:flex-start; text-align:left; font-size:.86rem; line-height:1.35; color:var(--ink); margin:10px 0 0; cursor:pointer; }
 .optin input{ margin-top:2px; width:18px; height:18px; flex:none; }
+.tips-card{ background:var(--blue-soft); border:1.5px solid #b9d6e4; border-radius:var(--radius-md); padding:14px 16px; margin:14px 0; text-align:left; }
+.tips-title{ font-weight:800; font-size:1rem; color:var(--ink); }
+.tips-body{ font-size:.9rem; line-height:1.4; color:var(--ink); margin:4px 0 10px; }
+.tips-btns{ display:flex; gap:10px; flex-wrap:wrap; }
+.tips-yes{ background:var(--blue); color:#fff; border:none; border-radius:999px; padding:10px 16px; font-weight:800; font-size:.92rem; cursor:pointer; }
+.tips-no{ background:none; border:none; color:var(--muted); font-size:.9rem; padding:10px 6px; cursor:pointer; text-decoration:underline; }
+.tips-done{ margin:0; font-size:.92rem; font-weight:700; color:var(--ink); }
+.tips-err{ margin:0 0 8px; font-size:.86rem; color:#b42318; }
 .remind-form{ background:var(--surface); border:1px solid var(--line); border-radius:var(--radius-md); padding:12px; text-align:left; }
 .remind-row{ display:flex; gap:8px; }
 .remind-row input{ flex:1; min-width:0; font:inherit; font-size:1rem; padding:10px 12px; border:1px solid var(--line); border-radius:10px; }
@@ -826,6 +842,28 @@ export default function App() {
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => { clearTimeout(t1); clearTimeout(t2); window.removeEventListener("scroll", onScroll); };
   }, []);
+  // One-tap "tips on what sells" card under a result, for signed-in people.
+  // The server says whether to offer it (once per account, never if already on the list).
+  const [tipsCard, setTipsCard] = useState(null); // null | "offer" | "busy" | "joined" | "error"
+  const tipsChecked = useRef(false);
+  useEffect(() => {
+    if (phase !== "result" || isSample || tipsChecked.current) return;
+    if (!acct || !acct.email || acct.unlimited || !getToken()) return;
+    tipsChecked.current = true;
+    postJSON("/.netlify/functions/tips", { token: getToken(), action: "status" })
+      .then(({ ok, data }) => { if (ok && data.offer) { setTipsCard("offer"); trackStep("tips_offered"); } })
+      .catch(() => {});
+  }, [phase, isSample, acct]);
+  const answerTips = async (yes) => {
+    if (!yes) { setTipsCard(null); postJSON("/.netlify/functions/tips", { token: getToken(), action: "decline" }).catch(() => {}); return; }
+    setTipsCard("busy");
+    try {
+      const { ok } = await postJSON("/.netlify/functions/tips", { token: getToken(), action: "join" });
+      if (!ok) throw new Error("x");
+      trackStep("tips_joined");
+      setTipsCard("joined");
+    } catch { setTipsCard("error"); }
+  };
   useEffect(() => {
     if (phase === "result" && !isSample) trackStep("result_shown");
     if (phase === "signin" && signin.reason === "free") trackStep("email_screen");
@@ -1698,7 +1736,7 @@ export default function App() {
                   </div>
                   <label className="optin">
                     <input type="checkbox" checked={remind.optIn} onChange={(e) => setRemind((r) => ({ ...r, optIn: e.target.checked }))} />
-                    <span>Also send me occasional pricing tips and offers. Unsubscribe anytime.</span>
+                    <span>Send me tips on what sells and for how much. Unsubscribe anytime.</span>
                   </label>
                   {remind.err && <p className="remind-err">{remind.err}</p>}
                   <p className="remind-note">We'll send one reminder tomorrow morning with a link back. Nothing more unless you tick the box above.</p>
@@ -1996,6 +2034,24 @@ export default function App() {
             </div>
           )}
 
+          {!isSample && tipsCard && (
+            <div className="tips-card">
+              {tipsCard === "joined" ? (
+                <p className="tips-done">Done. Tips will come to {acct && acct.email}.</p>
+              ) : (
+                <>
+                  <div className="tips-title">Want tips on what sells?</div>
+                  <p className="tips-body">What pieces like {tipsItemLabel(result.id)} go for, and where they sell best. Unsubscribe anytime.</p>
+                  {tipsCard === "error" && <p className="tips-err">Couldn't save that. Try again.</p>}
+                  <div className="tips-btns">
+                    <button className="tips-yes" disabled={tipsCard === "busy"} onClick={() => answerTips(true)}>{tipsCard === "busy" ? "Saving\u2026" : "Yes, send me tips"}</button>
+                    <button className="tips-no" disabled={tipsCard === "busy"} onClick={() => answerTips(false)}>No thanks</button>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
           {isSample ? (
           <div className="sticky-price-bar">
             <button className="dual-btn dual-next sample-try" onClick={() => {
@@ -2070,7 +2126,7 @@ export default function App() {
                 />
                 <label className="optin">
                   <input type="checkbox" checked={signinOptIn} onChange={(e) => setSigninOptIn(e.target.checked)} />
-                  <span>Also send me occasional pricing tips and offers. Unsubscribe anytime.</span>
+                  <span>Send me tips on what sells and for how much. Unsubscribe anytime.</span>
                 </label>
                 {signin.err && <div className="error-box">{signin.err}</div>}
                 <button className="primary-button" disabled={signin.busy || !signin.email.trim()} onClick={sendCode}>

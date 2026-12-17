@@ -30,6 +30,8 @@ const EVENTS = [
   "email_sent",     // asked for a 6-digit code
   "signed_in",      // entered the code
   "plans_opened",   // opened Plans & Pricing
+  "tips_offered",   // saw the one-tap "tips on what sells" card under a result (signed in)
+  "tips_joined",    // tapped "Yes, send me tips" on that card
   "remind_opened",  // tapped "Not ready yet? Get a reminder"
   "remind_set",     // saved a reminder email
   "fb_follow",      // tapped "Follow on Facebook"

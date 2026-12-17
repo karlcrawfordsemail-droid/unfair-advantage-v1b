@@ -1,19 +1,27 @@
-// The opt-in mailing list: only people who ticked "Also send me occasional
-// pricing tips and offers". Stores the email, where it came from, the exact
-// wording they agreed to, and when.
+// The opt-in mailing list: only people who ticked the tips box or tapped
+// "Yes, send me tips" after a result. Stores the email, where it came from,
+// the exact wording they agreed to, and when.
 import { getStore } from "@netlify/blobs";
 import crypto from "node:crypto";
 
-export const CONSENT_TEXT = "Also send me occasional pricing tips and offers. Unsubscribe anytime.";
+export const CONSENT_TEXT = "Send me tips on what sells and for how much. Unsubscribe anytime.";
+// Wording on the one-tap card shown under a result to signed-in people.
+export const RESULT_CONSENT_TEXT = "Want tips on what sells? What pieces like this go for, and where they sell best. Unsubscribe anytime. [Yes, send me tips]";
 
-export async function addToList(email, source) {
+export async function addToList(email, source, consent = CONSENT_TEXT) {
   const store = getStore({ name: "mail-list", consistency: "strong" });
   const key = keyFor(email);
   let prev = null;
   try { prev = await store.get(key, { type: "json" }); } catch { prev = null; }
   if (prev && !prev.unsubscribed) return;
-  await store.setJSON(key, { email, source, consent: CONSENT_TEXT, consentAt: new Date().toISOString(), unsubscribed: false });
+  await store.setJSON(key, { email, source, consent, consentAt: new Date().toISOString(), unsubscribed: false });
   console.log(`[LIST] added from ${source}`);
+}
+
+// True when this email is on the list and has not unsubscribed.
+export async function isOnList(email) {
+  const store = getStore({ name: "mail-list", consistency: "strong" });
+  try { const r = await store.get(keyFor(email), { type: "json" }); return !!(r && !r.unsubscribed); } catch { return false; }
 }
 
 function secret() {
