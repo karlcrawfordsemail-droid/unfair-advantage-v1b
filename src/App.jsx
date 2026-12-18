@@ -2,7 +2,7 @@ import SAMPLE_BOWL from "./sample-bowl.json";
 import React, { useEffect, useRef, useState } from "react";
 
 // App version — bump on every deploy so the running site shows which build is live.
-const APP_VERSION = "v1B.65";
+const APP_VERSION = "v1B.66";
 
 /* ============================================================================
    UNFAIR ADVANTAGE — v1B
@@ -117,9 +117,11 @@ function trafficSource() {
     const utm = (q.get("utm_source") || "").toLowerCase();
     const ref = (document.referrer || "").toLowerCase();
     let src = "other";
-    if (utm.includes("insta") || ref.includes("instagram.")) src = "instagram";
+    if (utm === "guide") src = "guide";
+    else if (utm.includes("insta") || ref.includes("instagram.")) src = "instagram";
     else if (utm.includes("face") || utm === "fb" || q.get("fbclid") || ref.includes("facebook.") || ref.includes("fb.com"))
       src = (q.get("utm_medium") || "").toLowerCase() === "paid" ? "facebook_ad" : "facebook";
+    else if (/(^|\.)(google|bing|duckduckgo|yahoo)\./.test(ref.replace(/^https?:\/\//, "").split("/")[0])) src = "search";
     else if (!ref || ref.includes("pricethisthing.com")) src = "direct";
     sessionStorage.setItem("ua_src", src);
     return src;
