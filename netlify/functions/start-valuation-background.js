@@ -135,8 +135,9 @@ function jewelryRulesOn(flag) {
 const MARKS_RULES = `MARK TRANSCRIPTION RULE — applies to every item that shows a mark, stamp, signature, label or impressed/incised lettering.
 1. TRANSCRIBE FIRST: before you identify the item, write out exactly what the mark says, word for word and number for number, as you see it (use ? for a character you cannot read). Put this transcription at the start of the first reasoning point, in quotes (e.g. Mark reads: "Copr. by Georgene Averill 1005/3652").
 2. THE MARK DECIDES THE MAKER: the maker, designer, mold number and country you name must come from the words you transcribed. Never name a maker, mold or factory whose name does not appear in the transcription because the item resembles that maker's work or because a number looks familiar. If a name is readable, that name is the maker or designer.
-3. CONFLICTS LOWER CONFIDENCE: if the look of the item suggests a different maker than the mark says, say so in the reasoning, price on what the mark says, and set confidence no higher than Moderate.
-4. If no mark is visible, this rule does not apply; follow the main instructions.`;
+3. ONLY WHAT IS THERE: transcribe only characters you can actually see in the photos. Never add a mark you would expect to find (such as 925, STERLING, 14K or a country name) because the style suggests it. Any mark you rely on anywhere else in the answer (what it is, metal, maker, date, reasoning) must appear in your transcription; if it is not in the transcription, treat it as not present and unconfirmed.
+4. CONFLICTS LOWER CONFIDENCE: if the look of the item suggests a different maker than the mark says, say so in the reasoning, price on what the mark says, and set confidence no higher than Moderate.
+5. If no mark is visible, this rule does not apply; follow the main instructions.`;
 function marksRulesOn(flag) {
   return flag === true || String(process.env.MARKS_RULES || "").toLowerCase() === "on";
 }
