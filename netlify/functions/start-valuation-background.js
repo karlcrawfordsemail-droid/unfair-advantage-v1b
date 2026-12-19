@@ -127,6 +127,20 @@ function jewelryRulesOn(flag) {
   return flag === true || String(process.env.JEWELRY_RULES || "").toLowerCase() === "on";
 }
 
+// Mark-reading rule (v1B.67). OFF by default, same pattern as the jewelry
+// rules: with it off, the instructions sent for every valuation are unchanged.
+// Turned on for one valuation with ?marks=1 (owner testing), or for everyone
+// with the Netlify env var MARKS_RULES=on. Added after a doll whose neck read
+// "Copr. by Georgene Averill 1005/3652" was identified as Heubach Koppelsdorf 300.
+const MARKS_RULES = `MARK TRANSCRIPTION RULE — applies to every item that shows a mark, stamp, signature, label or impressed/incised lettering.
+1. TRANSCRIBE FIRST: before you identify the item, write out exactly what the mark says, word for word and number for number, as you see it (use ? for a character you cannot read). Put this transcription at the start of the first reasoning point, in quotes (e.g. Mark reads: "Copr. by Georgene Averill 1005/3652").
+2. THE MARK DECIDES THE MAKER: the maker, designer, mold number and country you name must come from the words you transcribed. Never name a maker, mold or factory whose name does not appear in the transcription because the item resembles that maker's work or because a number looks familiar. If a name is readable, that name is the maker or designer.
+3. CONFLICTS LOWER CONFIDENCE: if the look of the item suggests a different maker than the mark says, say so in the reasoning, price on what the mark says, and set confidence no higher than Moderate.
+4. If no mark is visible, this rule does not apply; follow the main instructions.`;
+function marksRulesOn(flag) {
+  return flag === true || String(process.env.MARKS_RULES || "").toLowerCase() === "on";
+}
+
 // --- Wholesale enforcement (shared logic also lives in followup.js) ---
 function parseRange(s) {
   if (typeof s !== "string") return null;
@@ -214,7 +228,7 @@ export default async (req) => {
     // We read them back here. This keeps this background function's request
     // body far under the 256KB background-function limit.
     const body = await req.json();
-    const { notes, mode, zip, photoCount, forceLane, clarification, priorKlass, modelTest, jewelryTest } = body;
+    const { notes, mode, zip, photoCount, forceLane, clarification, priorKlass, modelTest, jewelryTest, marksTest } = body;
     jobId = body.jobId;
 
     if (!jobId) {
@@ -271,6 +285,10 @@ export default async (req) => {
     if (jewelryRulesOn(jewelryTest)) {
       system.splice(1, 0, { type: "text", text: JEWELRY_RULES });
       console.log("[JEWELRY] rules on for this valuation");
+    }
+    if (marksRulesOn(marksTest)) {
+      system.splice(1, 0, { type: "text", text: MARKS_RULES });
+      console.log("[MARKS] rule on for this valuation");
     }
 
     const countLine =

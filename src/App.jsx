@@ -2,7 +2,7 @@ import SAMPLE_BOWL from "./sample-bowl.json";
 import React, { useEffect, useRef, useState } from "react";
 
 // App version — bump on every deploy so the running site shows which build is live.
-const APP_VERSION = "v1B.66";
+const APP_VERSION = "v1B.67";
 
 /* ============================================================================
    UNFAIR ADVANTAGE — v1B
@@ -1322,6 +1322,8 @@ export default function App() {
         if (new URLSearchParams(window.location.search).get("model") === "s46") startBody.modelTest = "s46";
         // Owner test: ?jewelry=1 turns on the jewelry rules for this valuation only.
         if (new URLSearchParams(window.location.search).get("jewelry") === "1") startBody.jewelryTest = true;
+        // Owner test: ?marks=1 turns on the mark-transcription rule for this valuation only.
+        if (new URLSearchParams(window.location.search).get("marks") === "1") startBody.marksTest = true;
       } catch { /* ignore */ }
       if (clarification) { startBody.clarification = clarification; startBody.priorKlass = priorKlass || null; }
 
