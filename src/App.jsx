@@ -523,6 +523,11 @@ textarea#notes:focus, input#zip:focus{ outline:2px solid #b7a6e6; outline-offset
   animation:spin 0.9s linear infinite;
 }
 @keyframes spin{ to{ transform:rotate(360deg); } }
+.ready{ text-align:center; margin:2px 0 16px; }
+.ready h1{ margin:0 0 4px; font-family:var(--font-display); font-weight:800; font-size:1.5rem; color:var(--deep); }
+.ready p{ margin:0; color:var(--muted); }
+.photo-row-ready{ justify-content:safe center; }
+.price-now{ margin:18px 0 16px !important; font-size:1.15rem; padding:18px !important; }
 .hero-badge small{ font-weight:600; font-size:.78rem; opacity:.9; }
 .loading-note{ margin:12px auto 0; max-width:300px; font-size:.9rem; line-height:1.45; color:var(--muted); text-align:center; }
 .my-items{ margin:0 0 20px; padding:14px; background:#fff; border:2px solid var(--deep); border-radius:var(--radius-md); }
@@ -1375,6 +1380,8 @@ export default function App() {
 
   const filledPhotos = () => photos.filter(Boolean);
   const canPrice = filledPhotos().length > 0;
+  // First photo in: bring the photo and the Price button into view.
+  useEffect(() => { if (canPrice && phase === "capture") window.scrollTo({ top: 0 }); }, [canPrice]);
 
   /* ---- the pipeline: upload -> start -> poll (mirrors v37 contract) ---- */
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -1753,7 +1760,7 @@ export default function App() {
 
       {/* -------------------- CAPTURE -------------------- */}
       {phase === "capture" && (
-        <div className="screen" style={{ paddingBottom: canPrice ? 88 : undefined }}>
+        <div className="screen" style={{ paddingBottom: canPrice && showDetails ? 88 : undefined }}>
           {notice && <div className="notice">{notice}</div>}
           {chooserSlot !== null && (
             <div className="chooser-backdrop" onClick={() => setChooserSlot(null)}>
@@ -1783,17 +1790,24 @@ export default function App() {
               {items.length > 2 && <button type="button" className="link-btn" onClick={() => setAllItems((v) => !v)}>{allItems ? "Show fewer" : `Show all ${items.length}`}</button>}
             </section>
           )}
-          <div className="hero">
+          {!canPrice && <div className="hero">
             <h1 className="hero-title">What's it really worth?</h1>
             <p className="hero-sub">Snap a photo of a yard sale find, an estate piece, or something from the attic. Get a price range based on real sales in about a minute.</p>
             {(!acct || acct.mode === "anon") && (
               <div className="hero-badge">First 3 free &middot; No card needed{(!acct || acct.remaining === 2) && <><br /><small>We'll ask for your email on the 3rd</small></>}</div>
             )}
-          </div>
+          </div>}
+          {canPrice ? (
+            <div className="ready">
+              <h1>{filledPhotos().length === 1 ? "Your photo is in" : `Your ${filledPhotos().length} photos are in`}</h1>
+              <p>Price it now, or add another photo first.</p>
+            </div>
+          ) : (
           <div className="section-bar">
             <span className="section-bar-title">START WITH ONE PHOTO</span>
             <span className="section-bar-note">More photos help</span>
           </div>
+          )}
 
 
           {error && (
@@ -1805,9 +1819,11 @@ export default function App() {
             </div>
           )}
 
-          <section className="photo-row">
+          <section className={"photo-row" + (canPrice ? " photo-row-ready" : "")}>
             {SLOTS.concat(EXTRA_SLOTS).map((slot, i) => {
               const filled = !!photos[i];
+              // Once there's a photo, show only the photos taken and the next one worth adding.
+              if (canPrice && !filled && i !== photos.findIndex((p) => !p)) return null;
               return (
                 <div
                   key={i}
@@ -1849,7 +1865,10 @@ export default function App() {
               );
             })}
           </section>
-          {(!acct || acct.mode === "anon") && (
+          {canPrice && !showDetails && (
+            <button className="primary-button price-now" onClick={startValuation}>Price this item</button>
+          )}
+          {!canPrice && (!acct || acct.mode === "anon") && (
             <div className="remind-box">
               <p className="remind-title">Nothing to photograph right now?</p>
               {remind.done ? (
@@ -1886,13 +1905,13 @@ export default function App() {
             </div>
           )}
 
-          {!showDetails && (
+          {canPrice && !showDetails && (
             <button type="button" className="details-toggle" onClick={() => { trackStep("details_opened"); setShowDetails(true); }}>
               <span className="details-toggle-main">+ Add details (optional)</span>
               <span className="details-toggle-sub">What it is, condition, size, where you got it. Not required, but it sharpens the price.</span>
             </button>
           )}
-          {showDetails && (
+          {canPrice && showDetails && (
           <section className="optional-panel">
             <div className="section-bar section-bar-stack">
               <span className="section-bar-title">ADD WHAT YOU KNOW</span>
@@ -1990,7 +2009,7 @@ export default function App() {
           </section>
           )}
 
-          {firstTimer && (
+          {firstTimer && !canPrice && (
             <div className="example-card">
               <div className="example-label">Real example</div>
               <div className="example-body">
@@ -2067,7 +2086,7 @@ export default function App() {
             </>
           )}
 
-          {canPrice && (
+          {canPrice && showDetails && (
             <div className="sticky-price-bar">
               <button className="primary-button" onClick={startValuation} style={{ margin: 0 }}>
                 Price this item
