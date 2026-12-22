@@ -6,6 +6,7 @@
 
 import { getStore } from "@netlify/blobs";
 import { authorizeJob, settleJob } from "../lib/allowance.js";
+import { recordCost } from "../lib/limits.js";
 
 const SYSTEM_PROMPT = `You are an expert antiques and resale appraiser. You evaluate items the way a seasoned dealer does. You have a web search tool — use it as section 3 directs.
 
@@ -476,6 +477,7 @@ export default async (req) => {
         valuationCost: +(inCost + outCost + searchCost).toFixed(4),
         total: +total.toFixed(4),
       };
+      await recordCost(jobId, total);
     } catch {}
 
     const textBlocks = (data.content || [])
