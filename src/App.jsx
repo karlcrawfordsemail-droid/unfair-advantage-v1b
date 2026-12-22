@@ -1799,8 +1799,8 @@ export default function App() {
           </div>}
           {canPrice ? (
             <div className="ready">
-              <h1>{filledPhotos().length === 1 ? "Your photo is in" : `Your ${filledPhotos().length} photos are in`}</h1>
-              <p>Price it now, or add another photo first.</p>
+              <h1>Ready to price</h1>
+              {filledPhotos().length < MAX_PHOTOS && <p>You can add more photos first if you want.</p>}
             </div>
           ) : (
           <div className="section-bar">
@@ -1857,10 +1857,12 @@ export default function App() {
                     </div>
                   )}
 
+                  {!filled && (
                   <div className="photo-copy">
                     <span className="photo-label">{slot.label}</span>
                     <span className="photo-instruction">{slot.instruction}</span>
                   </div>
+                  )}
                 </div>
               );
             })}
