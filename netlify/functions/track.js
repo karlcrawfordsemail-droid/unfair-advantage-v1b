@@ -8,7 +8,7 @@ const OWNER_EMAIL = "karlcrawfordsemail@gmail.com";
 // Counts only. No names, emails, photos or device ids are stored.
 //
 // POST { event, src }            -> adds 1 to today's count for that step
-// GET  ?report=1&key=<personal>  -> last 14 days of counts (JSON), or
+// GET  ?report=1&key=<personal>  -> every day of counts plus grand totals (JSON), or
 // GET  ?report=1&key=...&html=1  -> the same as a simple table
 //
 // The report needs one of the personal unlimited keys (UA_UNLIMITED_KEYS),
@@ -55,6 +55,25 @@ function validKey(k) {
     .split(",").map((s) => s.trim().toLowerCase()).filter(Boolean).includes(key);
 }
 
+// Adds up all days from SINCE on, minus the owner's own Dec 5 test runs.
+const SINCE = "2026-12-05";
+const OWNER_TESTS = { photo_added: 4, result_shown: 1 };
+function grandTotal(days) {
+  const total = {}, bySrc = {};
+  const counted = days.filter((d) => d.day >= SINCE);
+  for (const d of counted) {
+    for (const [e, n] of Object.entries(d.total || {})) total[e] = (total[e] || 0) + n;
+    for (const [s, ev] of Object.entries(d.bySrc || {})) {
+      bySrc[s] = bySrc[s] || {};
+      for (const [e, n] of Object.entries(ev)) bySrc[s][e] = (bySrc[s][e] || 0) + n;
+    }
+  }
+  if (counted.some((d) => d.day === SINCE)) {
+    for (const [e, n] of Object.entries(OWNER_TESTS)) total[e] = Math.max(0, (total[e] || 0) - n);
+  }
+  return { since: SINCE, total, bySrc, ownerTestsSubtracted: OWNER_TESTS };
+}
+
 export default async (req) => {
   const store = getStore({ name: "funnel", consistency: "strong" });
 
@@ -70,13 +89,13 @@ export default async (req) => {
       return new Response(csv, { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": "attachment; filename=pricethisthing-list.csv", "cache-control": "no-store" } });
     }
     const listCount = (await listAll()).filter((r) => !r.unsubscribed).length;
-    const days = [];
-    for (let i = 0; i < 14; i++) {
-      const day = easternDay(new Date(Date.now() - i * 86400000));
-      let rec = null;
-      try { rec = await store.get("d_" + day, { type: "json" }); } catch { rec = null; }
-      if (rec) days.push({ day, ...rec });
-    }
+    // Every day on record, newest first. Nothing is ever deleted.
+    const { blobs } = await store.list({ prefix: "d_" });
+    const days = (await Promise.all(blobs.map(async ({ key }) => {
+      const rec = await store.get(key, { type: "json" });
+      return rec ? { day: key.slice(2), ...rec } : null;
+    }))).filter(Boolean).sort((a, b) => b.day.localeCompare(a.day));
+    const grand = grandTotal(days);
     if (url.searchParams.get("html")) {
       const head = "<tr><th>Day</th><th>Source</th>" + EVENTS.map((e) => `<th>${e.replace(/_/g, " ")}</th>`).join("") + "</tr>";
       const rows = days.flatMap((d) => [
@@ -84,14 +103,15 @@ export default async (req) => {
         ...SOURCES.filter((s) => d.bySrc && d.bySrc[s]).map((s) =>
           `<tr><td></td><td>${s}</td>` + EVENTS.map((e) => `<td>${d.bySrc[s][e] || 0}</td>`).join("") + "</tr>"),
       ]).join("");
+      const grandRow = `<tr class="all"><td>All days</td><td>all</td>` + EVENTS.map((e) => `<td>${grand.total[e] || 0}</td>`).join("") + "</tr>";
       const html = `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>PriceThisThing steps</title>
 <style>body{font-family:system-ui,sans-serif;margin:16px}table{border-collapse:collapse;font-size:13px}th,td{border:1px solid #ccc;padding:4px 6px;text-align:right}th:nth-child(-n+2),td:nth-child(-n+2){text-align:left}tr.all td{font-weight:700;background:#f3f6f4}</style>
-<h2>PriceThisThing: visits reaching each step</h2><p>Counts per browser session. Eastern time. Your own signed-in visits are not counted.</p>
+<h2>PriceThisThing: visits reaching each step</h2><p>Counts per browser session. Eastern time. Your own signed-in visits are not counted. &quot;All days&quot; is the total since Dec 5, 2026, minus your own Dec 5 tests (4 photos, 1 result).</p>
 <p><b>Mailing list (opted in):</b> ${listCount} &nbsp; <a href="?report=1&list=1&token=${encodeURIComponent(url.searchParams.get("token") || "")}&key=${encodeURIComponent(url.searchParams.get("key") || "")}">Download as CSV</a></p>
-<div style="overflow-x:auto"><table>${head}${rows || '<tr><td colspan="16">No data yet</td></tr>'}</table></div>`;
+<div style="overflow-x:auto"><table>${head}${grandRow}${rows || '<tr><td colspan="16">No data yet</td></tr>'}</table></div>`;
       return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
     }
-    return json({ ok: true, events: EVENTS, days });
+    return json({ ok: true, events: EVENTS, grand, days });
   }
 
   if (req.method !== "POST") return json({ ok: false }, 405);
