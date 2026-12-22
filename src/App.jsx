@@ -1741,43 +1741,6 @@ export default function App() {
               );
             })}
           </section>
-          {(!acct || acct.mode === "anon") && (
-            <div className="remind-box">
-              <p className="remind-title">Nothing to photograph right now?</p>
-              {remind.done ? (
-                <p className="remind-done">Done. We'll email you one reminder tomorrow morning.</p>
-              ) : (
-                <div className="remind-choices">
-                  <button type="button" className={"remind-choice rc-email" + (remind.open ? " on" : "")}
-                    onClick={() => { if (!remind.open) trackStep("remind_opened"); setRemind((r) => ({ ...r, open: true })); }}>
-                    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 5h18a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm1 2.2V17h16V7.2l-8 5.3-8-5.3zM5.4 7l6.6 4.4L18.6 7H5.4z"/></svg>
-                    Email me a reminder
-                  </button>
-                  <a className="remind-choice rc-fb" href="https://www.facebook.com/profile.php?id=61596738975477" target="_blank" rel="noopener"
-                    onClick={() => trackStep("fb_follow")}><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9.101 23.691v-7.98H6.627v-3.667h2.474v-1.58c0-4.085 1.848-5.978 5.858-5.978.401 0 .955.042 1.468.103a8.68 8.68 0 0 1 1.141.195v3.325a8.623 8.623 0 0 0-.653-.036 26.805 26.805 0 0 0-.733-.009c-.707 0-1.259.096-1.675.309a1.686 1.686 0 0 0-.679.622c-.258.42-.374.995-.374 1.752v1.297h3.919l-.386 2.103-.287 1.564h-3.246v8.245C19.396 23.238 24 18.179 24 12.044c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.628 3.874 10.35 9.101 11.647Z"/></svg>Follow on Facebook</a>
-                </div>
-              )}
-              {remind.open && !remind.done && (
-                <div className="remind-form">
-                  <div className="remind-row">
-                    <input type="email" inputMode="email" autoComplete="email" placeholder="Your email" autoFocus
-                      value={remind.email} onChange={(e) => setRemind((r) => ({ ...r, email: e.target.value }))}
-                      onKeyDown={(e) => { if (e.key === "Enter") saveReminder(); }} />
-                    <button type="button" className="remind-btn" disabled={remind.busy || !remind.email.trim()} onClick={saveReminder}>
-                      {remind.busy ? "Saving..." : "Remind me"}
-                    </button>
-                  </div>
-                  <label className="optin">
-                    <input type="checkbox" checked={remind.optIn} onChange={(e) => setRemind((r) => ({ ...r, optIn: e.target.checked }))} />
-                    <span>Send me tips on what sells and for how much. Unsubscribe anytime.</span>
-                  </label>
-                  {remind.err && <p className="remind-err">{remind.err}</p>}
-                  <p className="remind-note">We'll send one reminder tomorrow morning with a link back. Nothing more unless you tick the box above.</p>
-                </div>
-              )}
-            </div>
-          )}
-
           {!showDetails && (
             <button type="button" className="details-toggle" onClick={() => { trackStep("details_opened"); setShowDetails(true); }}>
               <span className="details-toggle-main">+ Add details (optional)</span>
@@ -1880,6 +1843,43 @@ export default function App() {
               />
             </div>
           </section>
+          )}
+
+          {!canPrice && (!acct || acct.mode === "anon") && (
+            <div className="remind-box">
+              <p className="remind-title">Nothing to photograph right now?</p>
+              {remind.done ? (
+                <p className="remind-done">Done. We'll email you one reminder tomorrow morning.</p>
+              ) : (
+                <div className="remind-choices">
+                  <button type="button" className={"remind-choice rc-email" + (remind.open ? " on" : "")}
+                    onClick={() => { if (!remind.open) trackStep("remind_opened"); setRemind((r) => ({ ...r, open: true })); }}>
+                    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 5h18a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm1 2.2V17h16V7.2l-8 5.3-8-5.3zM5.4 7l6.6 4.4L18.6 7H5.4z"/></svg>
+                    Email me a reminder
+                  </button>
+                  <a className="remind-choice rc-fb" href="https://www.facebook.com/profile.php?id=61596738975477" target="_blank" rel="noopener"
+                    onClick={() => trackStep("fb_follow")}><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9.101 23.691v-7.98H6.627v-3.667h2.474v-1.58c0-4.085 1.848-5.978 5.858-5.978.401 0 .955.042 1.468.103a8.68 8.68 0 0 1 1.141.195v3.325a8.623 8.623 0 0 0-.653-.036 26.805 26.805 0 0 0-.733-.009c-.707 0-1.259.096-1.675.309a1.686 1.686 0 0 0-.679.622c-.258.42-.374.995-.374 1.752v1.297h3.919l-.386 2.103-.287 1.564h-3.246v8.245C19.396 23.238 24 18.179 24 12.044c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.628 3.874 10.35 9.101 11.647Z"/></svg>Follow on Facebook</a>
+                </div>
+              )}
+              {remind.open && !remind.done && (
+                <div className="remind-form">
+                  <div className="remind-row">
+                    <input type="email" inputMode="email" autoComplete="email" placeholder="Your email" autoFocus
+                      value={remind.email} onChange={(e) => setRemind((r) => ({ ...r, email: e.target.value }))}
+                      onKeyDown={(e) => { if (e.key === "Enter") saveReminder(); }} />
+                    <button type="button" className="remind-btn" disabled={remind.busy || !remind.email.trim()} onClick={saveReminder}>
+                      {remind.busy ? "Saving..." : "Remind me"}
+                    </button>
+                  </div>
+                  <label className="optin">
+                    <input type="checkbox" checked={remind.optIn} onChange={(e) => setRemind((r) => ({ ...r, optIn: e.target.checked }))} />
+                    <span>Send me tips on what sells and for how much. Unsubscribe anytime.</span>
+                  </label>
+                  {remind.err && <p className="remind-err">{remind.err}</p>}
+                  <p className="remind-note">We'll send one reminder tomorrow morning with a link back. Nothing more unless you tick the box above.</p>
+                </div>
+              )}
+            </div>
           )}
 
           {firstTimer && (
