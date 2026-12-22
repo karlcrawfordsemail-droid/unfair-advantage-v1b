@@ -1,5 +1,5 @@
 import SAMPLE_BOWL from "./sample-bowl.json";
-import * as store from "./draft.js";
+import { savePending, getPending } from "./pending.js";
 import React, { useEffect, useRef, useState } from "react";
 
 // App version — bump on every deploy so the running site shows which build is live.
@@ -29,7 +29,7 @@ const PLANS = [
 const FAMILY_PRICE = { basic: "$4.99", pro: "$7.49", pack10: "$2.49" };
 // Testing: require quick feedback before the next valuation unlocks.
 // Set to false at launch — the follow-up stays, feedback becomes optional/gone.
-const REQUIRE_FEEDBACK = false;
+const REQUIRE_FEEDBACK = true;
 
 // Rotating second question — keeps feedback from becoming muscle memory.
 // The fixed accuracy check ("Does the price look right?") runs every time for a
@@ -278,6 +278,7 @@ body{
 .hero-title{ font-family:var(--font-display); font-weight:900; font-size:1.75rem; line-height:1.1; letter-spacing:-.02em; color:var(--deep); margin:0 0 8px; }
 .hero-sub{ font-size:1rem; line-height:1.4; color:var(--ink); margin:0 auto 12px; max-width:30em; }
 .hero-badge{ display:inline-block; background:var(--deep); color:#fff; font-family:var(--font-display); font-weight:700; font-size:.92rem; padding:7px 18px; border-radius:20px; line-height:1.35; }
+.hero-badge small{ font-weight:600; font-size:.78rem; opacity:.9; }
 .details-toggle{ display:flex; flex-direction:column; gap:3px; width:100%; text-align:left; margin:16px 0 4px; padding:14px 16px; background:var(--surface); border:1.5px dashed var(--line); border-radius:var(--radius-md); cursor:pointer; font:inherit; color:var(--ink); }
 .details-toggle-main{ font-family:var(--font-display); font-weight:800; font-size:1rem; color:var(--deep); }
 .details-toggle-sub{ font-size:.86rem; color:var(--muted); line-height:1.35; }
@@ -523,20 +524,6 @@ textarea#notes:focus, input#zip:focus{ outline:2px solid #b7a6e6; outline-offset
   animation:spin 0.9s linear infinite;
 }
 @keyframes spin{ to{ transform:rotate(360deg); } }
-.ready{ text-align:center; margin:2px 0 16px; }
-.ready h1{ margin:0 0 4px; font-family:var(--font-display); font-weight:800; font-size:1.5rem; color:var(--deep); }
-.ready p{ margin:0; color:var(--muted); }
-.photo-row-ready{ justify-content:safe center; }
-.price-now{ margin:18px 0 16px !important; font-size:1.15rem; padding:18px !important; }
-.hero-badge small{ font-weight:600; font-size:.78rem; opacity:.9; }
-.loading-note{ margin:12px auto 0; max-width:300px; font-size:.9rem; line-height:1.45; color:var(--muted); text-align:center; }
-.my-items{ margin:0 0 20px; padding:14px; background:#fff; border:2px solid var(--deep); border-radius:var(--radius-md); }
-.my-items h2{ margin:0 0 10px; font-family:var(--font-display); font-weight:800; font-size:1.05rem; color:var(--deep); }
-.my-item{ display:flex; align-items:center; gap:12px; width:100%; margin:0 0 8px; padding:8px; background:#f1f5f2; border:0; border-radius:10px; font:inherit; color:var(--ink); text-align:left; cursor:pointer; }
-.my-item img,.my-item-blank{ flex:none; width:54px; height:54px; border-radius:8px; object-fit:cover; background:var(--deep); color:#fff; display:grid; place-items:center; font-weight:800; }
-.my-item-text{ flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; font-size:.95rem; line-height:1.25; }
-.my-item-text span{ font-family:var(--font-display); font-weight:800; color:var(--deep); }
-.my-item-open{ flex:none; padding:8px 12px; background:var(--deep); color:#fff; border-radius:8px; font-family:var(--font-display); font-weight:700; font-size:.85rem; }
 .loading-msg{ font-family:var(--font-display); font-weight:800; font-size:1.05rem; color:var(--deep); }
 
 /* consent gate */
@@ -746,9 +733,6 @@ export default function App() {
   const [origin, setOrigin] = useState("");
 
   const [phase, setPhase] = useState("capture"); // capture | loading | clarify | result | limit
-  const [autoRun, setAutoRun] = useState(false); // price as soon as the account allows it (after the email code or a purchase)
-  const [items, setItems] = useState(store.getItems); // results priced on this device, newest first
-  const [allItems, setAllItems] = useState(false);
   const photoCountRef = useRef(0);
   const [clarify, setClarify] = useState(null); // { jobId, klass, question, options, whyItMatters }
   // Feature B: post-result follow-up conversation
@@ -969,31 +953,10 @@ export default function App() {
           window.history.replaceState(null, "", window.location.pathname + (qs ? "?" + qs : ""));
         }
       } catch { /* ignore */ }
-      const [u, draft] = await Promise.all([refreshAccount(), store.loadDraft()]);
-      // Put back an unfinished item.
-      if (draft && Array.isArray(draft.photos)) {
-        setPhotos((cur) => (cur.some(Boolean) ? cur : draft.photos.map((p) => (p ? { ...p, src: `data:${p.mediaType};base64,${p.data}` } : null))));
-        setExtraVisible((n) => Math.max(n, draft.extraVisible || 0));
-        const f = draft.fields || {};
-        setWhatIsIt(f.whatIsIt || ""); setMaterial(f.material || ""); setSizeText(f.sizeText || ""); setMarkings(f.markings || "");
-        setCondition(f.condition || ""); setDamage(f.damage || []); setOrigin(f.origin || ""); setNotes(f.notes || ""); setZip(f.zip || "");
-        if (draft.details) setShowDetails(true);
-      }
-      setRestored(true);
+      const u = await refreshAccount();
       // Opened the shared family link and not signed in yet: ask for the email first.
       if (u && u.familyInvite && !checkout) routeNeeds("signin", u);
-      else if (!checkout) {
-        const job = store.get("pending");
-        const si = store.get("signin", 10 * 60 * 1000);
-        const viewing = store.get("viewing");
-        if (job) { if (await resumeJob(job)) return; }
-        else if (viewing) { if (await openItem(viewing)) return; } // closed while looking at a price: back to it
-        else if (si && u && u.mode === "anon") {
-          // Left to read the email: back to the code box.
-          setSignin((x) => ({ ...x, step: "code", email: si.email, reason: si.reason, plan: si.plan || "", code: "", err: "" }));
-          setPhase("signin");
-        }
-      }
+      else if (!checkout) { const job = getPending(); if (job) await resumeJob(job); }
       if (checkout === "cancel") setNotice("Payment canceled. You weren't charged.");
       if (checkout === "success") {
         // Stripe confirms the payment to the server a few seconds after it goes through.
@@ -1011,77 +974,26 @@ export default function App() {
         if (!done(v)) setNotice("Payment received. If your valuations don't show yet, reload the page in a minute.");
         else if (isPack) setNotice(`Your valuations are ready — you have ${v.remaining} now.`);
         else setNotice(`Your ${v.plan === "pro" ? "Pro" : "Basic"} subscription is on. You have ${v.remaining} valuations this month.`);
-        // They were pricing something when they went to pay: finish it.
-        if (done(v) && draft && store.get("want", 60 * 60 * 1000)) setAutoRun(true);
       }
     })();
   }, []);
 
-  // Save the unfinished item as it changes; drop it once it's priced or cleared.
-  const [restored, setRestored] = useState(false);
-  useEffect(() => {
-    if (!restored) return;
-    if (phase === "result" || !photos.some(Boolean)) { store.clearDraft(); return; }
-    const t = setTimeout(() => store.saveDraft({
-      photos: photos.map((p) => (p ? { data: p.data, mediaType: p.mediaType } : null)), extraVisible, details: showDetails,
-      fields: { whatIsIt, material, sizeText, markings, condition, damage, origin, notes, zip },
-    }), 250);
-    return () => clearTimeout(t);
-  }, [restored, phase, photos, extraVisible, showDetails, whatIsIt, material, sizeText, markings, condition, damage, origin, notes, zip]);
-
-  // Remember which price is on screen, so reopening the app returns to it.
-  useEffect(() => {
-    if (!restored) return;
-    if (phase === "result" && !isSample && currentJobRef.current.jobId) store.put("viewing", { jobId: currentJobRef.current.jobId });
-    else if (phase === "capture") store.put("viewing", null);
-  }, [restored, phase, isSample]);
-
-  // Continue straight to the price after the email code or a purchase.
-  useEffect(() => {
-    if (!autoRun || !acct || !photos.some(Boolean)) return;
-    setAutoRun(false);
-    setPhase("loading");
-    startTrack("common");
-    startValuation();
-  }, [autoRun, acct, photos]);
-
-  // Submit the sign-in code as soon as all 6 digits are in.
-  useEffect(() => {
-    if (phase === "signin" && signin.step === "code" && signin.code.length === 6 && !signin.busy && !signin.err) checkCode();
-  }, [phase, signin.step, signin.code]);
-
-  // A price was being worked out when the page was closed or reloaded.
-  // True if the person was taken back to it.
+  // The page was closed or reloaded during the wait: go back to that valuation.
   const resumeJob = async (job) => {
     const look = async () => { try { const r = await fetch(`/.netlify/functions/result?jobId=${encodeURIComponent(job.jobId)}`); return r.ok ? await r.json() : null; } catch { return null; } };
     let d = await look();
     if (d && d.unknown) { await sleep(3000); d = await look(); }
-    if (!d) return false; // offline: keep the marker and try again next time
+    if (!d) return; // offline: keep the marker and try again next time
     const stale = Date.now() - job.at > 6 * 60 * 1000 && (d.status === "pending" || d.status === "processing");
     if (d.unknown || stale || d.status === "error" || d.status === "no_item" || d.status === "limit") {
-      store.put("pending", null);
+      savePending(null);
       ticketRef.current = job.ticket || null;
-      await releaseTicket(); // gives it back if it never started
-      setNotice("Your last item didn't finish. If your photos are still here, tap Price this item to try again.");
-      return false;
+      releaseTicket(); // gives it back if it never started
+      setNotice("Your last item didn't finish. Add the photos again to price it.");
+      return;
     }
     photoCountRef.current = job.photoCount || 0;
     runPipeline({ jobId: job.jobId, attach: true, retry: true });
-    return true;
-  };
-
-  // Reopen a finished price.
-  const openItem = async (it) => {
-    try {
-      const r = await fetch(`/.netlify/functions/result?jobId=${encodeURIComponent(it.jobId)}`);
-      const d = await r.json();
-      if (d.status !== "done" || !d.result) throw new Error("gone");
-      setIsSample(false);
-      currentJobRef.current = { jobId: it.jobId, klass: d.timing?.lane || "collectible" };
-      setFollowThread([]); setResult(d.result); setCostInfo(d.cost || null); setTiming(d.timing || null); setNeedsFeedback(false);
-      setPhase("result"); window.scrollTo(0, 0);
-      return true;
-    } catch { store.put("viewing", null); setNotice("Couldn't open that result. Check your connection and try again."); return false; }
   };
 
   // A valuation that never started gives its count back (the server only
@@ -1135,7 +1047,6 @@ export default function App() {
       const { ok, data } = await postJSON("/.netlify/functions/auth-start", { email, optIn: signinOptIn });
       if (!ok) { setSignin((s) => ({ ...s, busy: false, err: data.error || "Couldn't send the code. Try again." })); return; }
       trackStep("email_sent");
-      store.put("signin", { email, reason: signin.reason, plan: signin.plan });
       setSignin((s) => ({ ...s, busy: false, step: "code", code: "", err: "" }));
     } catch {
       setSignin((s) => ({ ...s, busy: false, err: "Couldn't reach the server. Check your connection." }));
@@ -1151,7 +1062,6 @@ export default function App() {
       const { ok, data } = await postJSON("/.netlify/functions/auth-verify", { email: signin.email.trim(), code: signin.code });
       if (!ok || !data.token) { setSignin((s) => ({ ...s, busy: false, err: data.error || "That code didn't work." })); return; }
       setToken(data.token);
-      store.put("signin", null);
       trackStep("signed_in");
       const u = await refreshAccount();
       setSignin((s) => ({ ...s, busy: false, step: "email", code: "", reason: "free", plan: "" }));
@@ -1161,9 +1071,7 @@ export default function App() {
       else {
         if (u && u.mode === "subscriber") setNotice(`Signed in. You have ${u.remaining} valuations left this month.`);
         else if (u && u.remaining) setNotice(`Signed in. You have ${u.remaining} free valuation${u.remaining === 1 ? "" : "s"}.`);
-        // They had tapped "Price this item": go straight to the price.
-        if (store.get("want", 60 * 60 * 1000) && u && u.allowed && canPrice) { setNotice(""); setAutoRun(true); }
-        else setPhase("capture");
+        setPhase("capture");
       }
     } catch {
       setSignin((s) => ({ ...s, busy: false, err: "Couldn't reach the server. Check your connection." }));
@@ -1380,8 +1288,6 @@ export default function App() {
 
   const filledPhotos = () => photos.filter(Boolean);
   const canPrice = filledPhotos().length > 0;
-  // First photo in: bring the photo and the Price button into view.
-  useEffect(() => { if (canPrice && phase === "capture") window.scrollTo({ top: 0 }); }, [canPrice]);
 
   /* ---- the pipeline: upload -> start -> poll (mirrors v37 contract) ---- */
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -1396,9 +1302,8 @@ export default function App() {
     else startTrack(priorKlass === "collectible" ? "collectible" : "common");
 
     try {
-      // Remember this job so the price can be picked up again if the page closes.
       if (!jobId) photoCountRef.current = active.length;
-      if (!attach) store.put("pending", { jobId: id, ticket: ticketRef.current, photoCount: photoCountRef.current || active.length });
+      if (!attach) savePending({ jobId: id, ticket: ticketRef.current, photoCount: photoCountRef.current || active.length });
       // Upload photos one at a time (only on first pass; resume reuses blobs).
       if (!jobId) {
         for (let i = 0; i < active.length; i++) {
@@ -1446,7 +1351,7 @@ export default function App() {
       } catch { /* ignore */ }
       if (clarification) { startBody.clarification = clarification; startBody.priorKlass = priorKlass || null; }
 
-      // attach = the job is already running (page was reopened): just wait for it.
+      // attach = already running (the page was reopened): just wait for it.
       const start = attach ? { ok: true, status: 202 } : await fetch("/.netlify/functions/start-valuation-background", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1457,7 +1362,7 @@ export default function App() {
       // Poll
       const maxTries = 200; // 200 x 1.5s = 300s ceiling; real runs finish in ~25-50s
       for (let i = 0; i < maxTries; i++) {
-        if (!(attach && i === 0)) await sleep(1500);
+        await sleep(1500);
         let poll;
         try { poll = await fetch(`/.netlify/functions/result?jobId=${encodeURIComponent(id)}`); }
         catch { continue; }
@@ -1482,15 +1387,12 @@ export default function App() {
           setFollowThread([]);
           setFollowMsg("");
           setFollowPhoto(null);
-          store.put("pending", null); store.put("want", null);
+          savePending(null);
           finish(pd);
-          store.smallPhoto((active[0] && active[0].src) || "").then((thumb) => setItems(store.addItem({
-            jobId: id, name: String(pd.result.id || "Your item").split(/[,(]/)[0].trim().slice(0, 60), price: String(pd.result.value || "").slice(0, 30), thumb,
-          })));
           return;
         }
         if (pd.status === "limit") {
-          stopTrack(); store.put("pending", null);
+          stopTrack(); savePending(null);
           const v = await refreshAccount();
           setPhase("capture");
           if (v && v.allowed === false) routeNeeds(v.needs);
@@ -1500,7 +1402,7 @@ export default function App() {
         if (pd.status === "no_item") {
           // Not an error — the model correctly found nothing to value.
           // Return to capture with photos intact and a calm message.
-          stopTrack(); store.put("pending", null); store.put("want", null);
+          stopTrack(); savePending(null);
           ticketRef.current = null;
           refreshAccount();
           setError(pd.message || "I couldn't find a sellable item in this photo — try a clear, well-lit shot of the object itself.");
@@ -1553,8 +1455,7 @@ export default function App() {
 
   const fail = (msg, keepJob) => {
     stopTrack();
-    if (!keepJob) store.put("pending", null); // a slow job may still finish: keep its marker
-    store.put("want", null);
+    if (!keepJob) savePending(null); // a slow one may still finish: keep its marker
     releaseTicket();
     setError(msg);
     setPhase("capture");
@@ -1620,7 +1521,6 @@ export default function App() {
   const startValuation = async () => {
     if (!canPrice) return;
     trackStep("price_tapped");
-    const stopWith = (msg) => { stopTrack(); setError(msg); setPhase("capture"); };
     // Server-side cap: consume one credit before running. Count lives in
     // Blobs keyed to a device id, so clearing browser storage can't reset it.
     // The server also checks the ticket, so this can't be skipped.
@@ -1631,11 +1531,11 @@ export default function App() {
         deviceId: getDeviceId(), key: getAccessKey(), token: getToken(), action: "consume",
       }));
     } catch (e) {
-      stopWith("Couldn't reach the server. Check your connection and try again.");
+      setError("Couldn't reach the server. Check your connection and try again.");
       return;
     }
-    if (!u || u.error) { stopWith("Couldn't start the valuation. Try again."); return; }
-    if (u.allowed === false) { stopTrack(); setAcct(u); store.put("want", { on: 1 }); routeNeeds(u.needs, u); return; }
+    if (!u || u.error) { setError("Couldn't start the valuation. Try again."); return; }
+    if (u.allowed === false) { setAcct(u); routeNeeds(u.needs, u); return; }
     ticketRef.current = u.ticket || null;
     setAcct(u);
     runPipeline({});
@@ -1647,7 +1547,7 @@ export default function App() {
     const c = clarify;
     setClarify(null);
     // "reshoot" bails back to capture without spending another call.
-    if (/reshoot/i.test(answer)) { store.put("pending", null); setPhase("capture"); return; }
+    if (/reshoot/i.test(answer)) { savePending(null); setPhase("capture"); return; }
     runPipeline({
       jobId: c.jobId,
       clarification: answer,
@@ -1675,8 +1575,7 @@ export default function App() {
     setTiming(null);
     setNeedsFeedback(false);
     try { window.scrollTo({ top: 0, behavior: "auto" }); } catch (e) { /* non-fatal */ }
-    // Out of no-email valuations: let them add the next item, and ask when they price it.
-    if (capped && acct.mode !== "anon") routeNeeds(acct.needs || acct.needsNext);
+    if (capped) routeNeeds(acct.needs || acct.needsNext);
     else setPhase("capture");
   };
 
@@ -1760,7 +1659,7 @@ export default function App() {
 
       {/* -------------------- CAPTURE -------------------- */}
       {phase === "capture" && (
-        <div className="screen" style={{ paddingBottom: canPrice && showDetails ? 88 : undefined }}>
+        <div className="screen" style={{ paddingBottom: canPrice ? 88 : undefined }}>
           {notice && <div className="notice">{notice}</div>}
           {chooserSlot !== null && (
             <div className="chooser-backdrop" onClick={() => setChooserSlot(null)}>
@@ -1777,38 +1676,17 @@ export default function App() {
               </div>
             </div>
           )}
-          {items.length > 0 && !canPrice && (
-            <section className="my-items">
-              <h2>{items.length === 1 ? "Your last result" : "Your results"}</h2>
-              {(allItems ? items : items.slice(0, 2)).map((it) => (
-                <button type="button" className="my-item" key={it.jobId} onClick={() => openItem(it)}>
-                  {it.thumb ? <img src={it.thumb} alt="" /> : <span className="my-item-blank" aria-hidden="true">$</span>}
-                  <span className="my-item-text"><b>{it.name}</b>{it.price && <span>{it.price}</span>}</span>
-                  <span className="my-item-open">Open</span>
-                </button>
-              ))}
-              {items.length > 2 && <button type="button" className="link-btn" onClick={() => setAllItems((v) => !v)}>{allItems ? "Show fewer" : `Show all ${items.length}`}</button>}
-            </section>
-          )}
-          {!canPrice && <div className="hero">
+          <div className="hero">
             <h1 className="hero-title">What's it really worth?</h1>
             <p className="hero-sub">Snap a photo of a yard sale find, an estate piece, or something from the attic. Get a price range based on real sales in about a minute.</p>
             {(!acct || acct.mode === "anon") && (
               <div className="hero-badge">First 3 free &middot; No card needed{(!acct || acct.remaining === 2) && <><br /><small>We'll ask for your email on the 3rd</small></>}</div>
             )}
-          </div>}
-          {canPrice ? (
-            <div className="ready">
-              <h1>Ready to price</h1>
-              {filledPhotos().length < MAX_PHOTOS && <p>You can add more photos first if you want.</p>}
-            </div>
-          ) : (
+          </div>
           <div className="section-bar">
             <span className="section-bar-title">START WITH ONE PHOTO</span>
             <span className="section-bar-note">More photos help</span>
           </div>
-          )}
-
 
           {error && (
             <div className="error-box">
@@ -1819,11 +1697,9 @@ export default function App() {
             </div>
           )}
 
-          <section className={"photo-row" + (canPrice ? " photo-row-ready" : "")}>
+          <section className="photo-row">
             {SLOTS.concat(EXTRA_SLOTS).map((slot, i) => {
               const filled = !!photos[i];
-              // Once there's a photo, show only the photos taken and the next one worth adding.
-              if (canPrice && !filled && i !== photos.findIndex((p) => !p)) return null;
               return (
                 <div
                   key={i}
@@ -1857,20 +1733,15 @@ export default function App() {
                     </div>
                   )}
 
-                  {!filled && (
                   <div className="photo-copy">
                     <span className="photo-label">{slot.label}</span>
                     <span className="photo-instruction">{slot.instruction}</span>
                   </div>
-                  )}
                 </div>
               );
             })}
           </section>
-          {canPrice && !showDetails && (
-            <button className="primary-button price-now" onClick={startValuation}>Price this item</button>
-          )}
-          {!canPrice && (!acct || acct.mode === "anon") && (
+          {(!acct || acct.mode === "anon") && (
             <div className="remind-box">
               <p className="remind-title">Nothing to photograph right now?</p>
               {remind.done ? (
@@ -1907,13 +1778,13 @@ export default function App() {
             </div>
           )}
 
-          {canPrice && !showDetails && (
+          {!showDetails && (
             <button type="button" className="details-toggle" onClick={() => { trackStep("details_opened"); setShowDetails(true); }}>
               <span className="details-toggle-main">+ Add details (optional)</span>
               <span className="details-toggle-sub">What it is, condition, size, where you got it. Not required, but it sharpens the price.</span>
             </button>
           )}
-          {canPrice && showDetails && (
+          {showDetails && (
           <section className="optional-panel">
             <div className="section-bar section-bar-stack">
               <span className="section-bar-title">ADD WHAT YOU KNOW</span>
@@ -2011,7 +1882,7 @@ export default function App() {
           </section>
           )}
 
-          {firstTimer && !canPrice && (
+          {firstTimer && (
             <div className="example-card">
               <div className="example-label">Real example</div>
               <div className="example-body">
@@ -2045,9 +1916,7 @@ export default function App() {
                           : acct.mode === "anon" && acct.remaining > 0
                             ? `Your next ${acct.remaining === 1 ? "valuation is" : acct.remaining + " valuations are"} free with no sign-up. ` + (acct.withEmail > acct.remaining ? `Then ${acct.withEmail - acct.remaining} more with your email.` : "")
                             : acct.mode === "anon"
-                            ? (acct.withEmail || 1) >= 3
-                              ? "Your first 3 valuations are free. We'll ask for your email when you price the first one."
-                              : `You have ${acct.withEmail || 1} more free. We'll ask for your email when you price ${(acct.withEmail || 1) === 1 ? "it" : "the next one"}.`
+                            ? `Add your email for ${acct.withEmail || 1}${(acct.withEmail || 1) < 3 ? " more" : ""} free valuation${(acct.withEmail || 1) === 1 ? "" : "s"}.`
                             : `${acct.remaining} free valuation${acct.remaining === 1 ? "" : "s"} left`}
               </div>
               {!unlimited && !family && !firstTimer && (
@@ -2063,9 +1932,6 @@ export default function App() {
                 <a href="mailto:support@pricethisthing.com">Contact</a>
                 {acct && acct.email === "karlcrawfordsemail@gmail.com" && (
                   <a href={"/.netlify/functions/track?report=1&html=1&token=" + encodeURIComponent(getToken())} target="_blank" rel="noopener">Visitor steps</a>
-                )}
-                {acct && acct.email === "karlcrawfordsemail@gmail.com" && (
-                  <a href={"/.netlify/functions/track?report=1&feedback=1&html=1&token=" + encodeURIComponent(getToken())} target="_blank" rel="noopener">Feedback</a>
                 )}
                 <span className="legal-version">{APP_VERSION}</span>
               </div>
@@ -2088,7 +1954,7 @@ export default function App() {
             </>
           )}
 
-          {canPrice && showDetails && (
+          {canPrice && (
             <div className="sticky-price-bar">
               <button className="primary-button" onClick={startValuation} style={{ margin: 0 }}>
                 Price this item
@@ -2104,7 +1970,6 @@ export default function App() {
           <div className="loading-wrap">
             <div className="spinner" />
             <div className="loading-msg">{loadingMsg}</div>
-            <p className="loading-note">This takes about a minute. If you leave, your price will be here when you come back.</p>
           </div>
         </div>
       )}
@@ -2250,7 +2115,7 @@ export default function App() {
                 nextItem();
               }}
             >
-              {capped && acct.mode !== "anon"
+              {capped
                 ? "Continue"
                 : (feedbackRequired && needsFeedback ? "Answer Survey to Continue" : "New item")}
             </button>
@@ -2272,8 +2137,8 @@ export default function App() {
                   </>
                 ) : signin.reason === "free" ? (
                   <>
-                    <h3>{canPrice ? "Enter your email to see this price" : `Get ${(acct && acct.withEmail) || 1} more free`}</h3>
-                    <p>{((acct && acct.withEmail) || 1) === 1 ? "This one is free too. " : `You get ${acct.withEmail} free valuations. `}We'll send you a 6-digit code{canPrice ? ", then price your item right away" : ""}. No password needed. Already subscribed? Use that email.</p>
+                    <h3>{`Get ${(acct && acct.withEmail) || 1}${((acct && acct.withEmail) || 1) < 3 ? " more" : ""} free valuation${((acct && acct.withEmail) || 1) === 1 ? "" : "s"}`}</h3>
+                    <p>Enter your email and we'll send you a 6-digit code. No password needed. Already subscribed? Use that email to sign in.</p>
                   </>
                 ) : signin.reason === "buy" ? (
                   <>
@@ -2302,7 +2167,7 @@ export default function App() {
                 </button>
                 {(signin.reason === "free" || signin.reason === "family") && (
                   <div className="acct-links">
-                    <button className="link-btn" onClick={() => { trackStep("not_now"); store.put("want", null); setPhase("capture"); }}>Not now</button>
+                    <button className="link-btn" onClick={() => { trackStep("not_now"); setPhase("capture"); }}>Not now</button>
                   </div>
                 )}
                 {signin.reason !== "free" && signin.reason !== "family" && (
@@ -2330,7 +2195,7 @@ export default function App() {
                 <div className="acct-links">
                   <button className="link-btn" disabled={signin.busy} onClick={sendCode}>Send a new code</button>
                   <button className="link-btn" disabled={signin.busy}
-                    onClick={() => { store.put("signin", null); setSignin((s) => ({ ...s, step: "email", code: "", err: "" })); }}>Use a different email</button>
+                    onClick={() => setSignin((s) => ({ ...s, step: "email", code: "", err: "" }))}>Use a different email</button>
                 </div>
               </>
             )}
