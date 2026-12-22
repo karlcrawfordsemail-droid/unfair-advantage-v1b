@@ -88,6 +88,17 @@ export default async (req) => {
       const csv = "email,source,signed_up\n" + rows.map((r) => `${r.email},${r.source},${r.consentAt}`).join("\n") + "\n";
       return new Response(csv, { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": "attachment; filename=pricethisthing-list.csv", "cache-control": "no-store" } });
     }
+    if (url.searchParams.get("feedback")) {
+      const fs = getStore("feedback");
+      const { blobs } = await fs.list({ prefix: "fb_" });
+      const all = (await Promise.all(blobs.map((b) => fs.get(b.key, { type: "json" }).catch(() => null)))).filter(Boolean)
+        .sort((a, b) => String(b.at).localeCompare(String(a.at)));
+      if (!url.searchParams.get("html")) return json({ ok: true, feedback: all });
+      const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+      const when = (t) => { try { return new Date(t).toLocaleString("en-US", { timeZone: "America/New_York", dateStyle: "medium", timeStyle: "short" }); } catch { return ""; } };
+      const body = all.map((f) => `<li><b>${esc(when(f.at))}</b>${f.item ? " &middot; " + esc(f.item) : ""}<br>${f.reliable ? "Price: " + esc(f.reliable) + "<br>" : ""}${f.rot_a ? esc(f.rot_q) + " " + esc(f.rot_a) + "<br>" : ""}${f.change ? "&ldquo;" + esc(f.change) + "&rdquo;<br>" : ""}<small>${esc(f.email || "")} ${esc(f.version)}</small></li>`).join("");
+      return new Response(`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>PriceThisThing feedback</title><style>body{font-family:system-ui,sans-serif;margin:16px;max-width:700px}li{margin:0 0 16px;line-height:1.5}small{color:#666}</style><h2>Feedback (${all.length})</h2><ul>${body}</ul>`, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+    }
     const listCount = (await listAll()).filter((r) => !r.unsubscribed).length;
     // Every day on record, newest first. Nothing is ever deleted.
     const { blobs } = await store.list({ prefix: "d_" });

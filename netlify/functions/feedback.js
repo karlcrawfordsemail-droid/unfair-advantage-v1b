@@ -1,4 +1,5 @@
 import { getStore } from "@netlify/blobs";
+import { notifyOwner } from "../lib/notify.js";
 
 // Receives tester feedback and stores it in Netlify Blobs.
 // Read submissions from the Netlify dashboard, or via a small admin fetch.
@@ -25,6 +26,8 @@ export default async (req) => {
       plan: (body.plan || "").slice(0, 20),
     };
     await store.setJSON(id, record);
+    const said = [record.reliable && `price looks right: ${record.reliable}`, record.rot_a && `${record.rot_q} ${record.rot_a}`, record.change && `"${record.change.slice(0, 300)}"`].filter(Boolean).join("; ").replace(/\s+/g, " ");
+    if (said) await notifyOwner(`feedback${record.item && record.item !== "unknown" ? ` on ${record.item.slice(0, 60)}` : ""}: ${said}`, record.email);
     return new Response(JSON.stringify({ ok: true }), {
       headers: { "content-type": "application/json" },
     });

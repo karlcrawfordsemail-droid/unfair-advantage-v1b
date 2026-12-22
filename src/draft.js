@@ -46,3 +46,30 @@ export function get(name, maxAge = DAY) {
     return v;
   } catch { return null; }
 }
+
+// Finished prices on this device: the last 10, for 30 days.
+const KEEP = 30 * DAY;
+export function getItems() {
+  try { return (JSON.parse(localStorage.getItem("ptt_items") || "null") || [get("last")]).filter((x) => x && x.jobId && Date.now() - x.at < KEEP); } catch { return []; }
+}
+export function addItem(it) {
+  const list = [{ ...it, at: Date.now() }, ...getItems().filter((x) => x.jobId !== it.jobId)].slice(0, 10);
+  try { localStorage.setItem("ptt_items", JSON.stringify(list)); } catch { /* ignore */ }
+  return list;
+}
+export function smallPhoto(src) {
+  return new Promise((ok) => {
+    if (!src) { ok(""); return; }
+    const im = new Image();
+    im.onload = () => {
+      try {
+        const c = document.createElement("canvas"); c.width = c.height = 108;
+        const n = Math.min(im.width, im.height);
+        c.getContext("2d").drawImage(im, (im.width - n) / 2, (im.height - n) / 2, n, n, 0, 0, 108, 108);
+        ok(c.toDataURL("image/jpeg", 0.7));
+      } catch { ok(""); }
+    };
+    im.onerror = () => ok("");
+    im.src = src;
+  });
+}

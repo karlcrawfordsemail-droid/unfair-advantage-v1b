@@ -525,7 +525,13 @@ textarea#notes:focus, input#zip:focus{ outline:2px solid #b7a6e6; outline-offset
 @keyframes spin{ to{ transform:rotate(360deg); } }
 .hero-badge small{ font-weight:600; font-size:.78rem; opacity:.9; }
 .loading-note{ margin:12px auto 0; max-width:300px; font-size:.9rem; line-height:1.45; color:var(--muted); text-align:center; }
-.last-item{ display:flex; justify-content:space-between; align-items:center; gap:10px; width:100%; margin:0 0 14px; padding:12px 14px; background:#fff; border:1.5px solid var(--deep); border-radius:var(--radius-md); color:var(--deep); font:inherit; font-size:.95rem; text-align:left; cursor:pointer; }
+.my-items{ margin:0 0 20px; padding:14px; background:#fff; border:2px solid var(--deep); border-radius:var(--radius-md); }
+.my-items h2{ margin:0 0 10px; font-family:var(--font-display); font-weight:800; font-size:1.05rem; color:var(--deep); }
+.my-item{ display:flex; align-items:center; gap:12px; width:100%; margin:0 0 8px; padding:8px; background:#f1f5f2; border:0; border-radius:10px; font:inherit; color:var(--ink); text-align:left; cursor:pointer; }
+.my-item img,.my-item-blank{ flex:none; width:54px; height:54px; border-radius:8px; object-fit:cover; background:var(--deep); color:#fff; display:grid; place-items:center; font-weight:800; }
+.my-item-text{ flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; font-size:.95rem; line-height:1.25; }
+.my-item-text span{ font-family:var(--font-display); font-weight:800; color:var(--deep); }
+.my-item-open{ flex:none; padding:8px 12px; background:var(--deep); color:#fff; border-radius:8px; font-family:var(--font-display); font-weight:700; font-size:.85rem; }
 .loading-msg{ font-family:var(--font-display); font-weight:800; font-size:1.05rem; color:var(--deep); }
 
 /* consent gate */
@@ -736,7 +742,8 @@ export default function App() {
 
   const [phase, setPhase] = useState("capture"); // capture | loading | clarify | result | limit
   const [autoRun, setAutoRun] = useState(false); // price as soon as the account allows it (after the email code or a purchase)
-  const [lastItem, setLastItem] = useState(() => store.get("last"));
+  const [items, setItems] = useState(store.getItems); // results priced on this device, newest first
+  const [allItems, setAllItems] = useState(false);
   const photoCountRef = useRef(0);
   const [clarify, setClarify] = useState(null); // { jobId, klass, question, options, whyItMatters }
   // Feature B: post-result follow-up conversation
@@ -973,7 +980,9 @@ export default function App() {
       else if (!checkout) {
         const job = store.get("pending");
         const si = store.get("signin", 10 * 60 * 1000);
+        const viewing = store.get("viewing");
         if (job) { if (await resumeJob(job)) return; }
+        else if (viewing) { if (await openItem(viewing)) return; } // closed while looking at a price: back to it
         else if (si && u && u.mode === "anon") {
           // Left to read the email: back to the code box.
           setSignin((x) => ({ ...x, step: "code", email: si.email, reason: si.reason, plan: si.plan || "", code: "", err: "" }));
@@ -1015,6 +1024,13 @@ export default function App() {
     return () => clearTimeout(t);
   }, [restored, phase, photos, extraVisible, showDetails, whatIsIt, material, sizeText, markings, condition, damage, origin, notes, zip]);
 
+  // Remember which price is on screen, so reopening the app returns to it.
+  useEffect(() => {
+    if (!restored) return;
+    if (phase === "result" && !isSample && currentJobRef.current.jobId) store.put("viewing", { jobId: currentJobRef.current.jobId });
+    else if (phase === "capture") store.put("viewing", null);
+  }, [restored, phase, isSample]);
+
   // Continue straight to the price after the email code or a purchase.
   useEffect(() => {
     if (!autoRun || !acct || !photos.some(Boolean)) return;
@@ -1049,17 +1065,18 @@ export default function App() {
     return true;
   };
 
-  // Reopen the last finished price.
-  const openLast = async () => {
+  // Reopen a finished price.
+  const openItem = async (it) => {
     try {
-      const r = await fetch(`/.netlify/functions/result?jobId=${encodeURIComponent(lastItem.jobId)}`);
+      const r = await fetch(`/.netlify/functions/result?jobId=${encodeURIComponent(it.jobId)}`);
       const d = await r.json();
       if (d.status !== "done" || !d.result) throw new Error("gone");
       setIsSample(false);
-      currentJobRef.current = { jobId: lastItem.jobId, klass: d.timing?.lane || "collectible" };
+      currentJobRef.current = { jobId: it.jobId, klass: d.timing?.lane || "collectible" };
       setFollowThread([]); setResult(d.result); setCostInfo(d.cost || null); setTiming(d.timing || null); setNeedsFeedback(false);
       setPhase("result"); window.scrollTo(0, 0);
-    } catch { store.put("last", null); setLastItem(null); setNotice("That result isn't available anymore."); }
+      return true;
+    } catch { store.put("viewing", null); setNotice("Couldn't open that result. Check your connection and try again."); return false; }
   };
 
   // A valuation that never started gives its count back (the server only
@@ -1459,9 +1476,10 @@ export default function App() {
           setFollowMsg("");
           setFollowPhoto(null);
           store.put("pending", null); store.put("want", null);
-          const last = { jobId: id, name: String(pd.result.id || "Your last item").split(/[,(]/)[0].slice(0, 60) };
-          store.put("last", last); setLastItem(last);
           finish(pd);
+          store.smallPhoto((active[0] && active[0].src) || "").then((thumb) => setItems(store.addItem({
+            jobId: id, name: String(pd.result.id || "Your item").split(/[,(]/)[0].trim().slice(0, 60), price: String(pd.result.value || "").slice(0, 30), thumb,
+          })));
           return;
         }
         if (pd.status === "limit") {
@@ -1752,6 +1770,19 @@ export default function App() {
               </div>
             </div>
           )}
+          {items.length > 0 && !canPrice && (
+            <section className="my-items">
+              <h2>{items.length === 1 ? "Your last result" : "Your results"}</h2>
+              {(allItems ? items : items.slice(0, 2)).map((it) => (
+                <button type="button" className="my-item" key={it.jobId} onClick={() => openItem(it)}>
+                  {it.thumb ? <img src={it.thumb} alt="" /> : <span className="my-item-blank" aria-hidden="true">$</span>}
+                  <span className="my-item-text"><b>{it.name}</b>{it.price && <span>{it.price}</span>}</span>
+                  <span className="my-item-open">Open</span>
+                </button>
+              ))}
+              {items.length > 2 && <button type="button" className="link-btn" onClick={() => setAllItems((v) => !v)}>{allItems ? "Show fewer" : `Show all ${items.length}`}</button>}
+            </section>
+          )}
           <div className="hero">
             <h1 className="hero-title">What's it really worth?</h1>
             <p className="hero-sub">Snap a photo of a yard sale find, an estate piece, or something from the attic. Get a price range based on real sales in about a minute.</p>
@@ -1764,11 +1795,6 @@ export default function App() {
             <span className="section-bar-note">More photos help</span>
           </div>
 
-          {lastItem && !canPrice && (
-            <button type="button" className="last-item" onClick={openLast}>
-              <span>Your last result: <b>{lastItem.name}</b></span><span aria-hidden="true">&rsaquo;</span>
-            </button>
-          )}
 
           {error && (
             <div className="error-box">
@@ -2016,6 +2042,9 @@ export default function App() {
                 <a href="mailto:support@pricethisthing.com">Contact</a>
                 {acct && acct.email === "karlcrawfordsemail@gmail.com" && (
                   <a href={"/.netlify/functions/track?report=1&html=1&token=" + encodeURIComponent(getToken())} target="_blank" rel="noopener">Visitor steps</a>
+                )}
+                {acct && acct.email === "karlcrawfordsemail@gmail.com" && (
+                  <a href={"/.netlify/functions/track?report=1&feedback=1&html=1&token=" + encodeURIComponent(getToken())} target="_blank" rel="noopener">Feedback</a>
                 )}
                 <span className="legal-version">{APP_VERSION}</span>
               </div>
