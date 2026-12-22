@@ -10,15 +10,21 @@
 //       per link. Past the cap, people get the normal free valuations.
 //   4. Signed-in subscriber (Basic 25 / Pro 50 per billing month),
 //      then any 10-Pack credits once the month's are used
-//   5. Signed-in, not subscribed                            -> 2 free per email,
-//                                                              plus the device's 1 if unused,
-//                                                              then any 10-Pack credits
-//   6. Not signed in                                        -> 1 free per device
+//   5. Signed-in, not subscribed                            -> 3 free in all per email,
+//                                                              counting any used on this device
+//                                                              before signing in, then 10-Packs
+//   6. Not signed in                                        -> 2 free per device
+// Free valuations also have two limits (limits.js): 5 per internet connection
+// in 30 days without an email (after that, the email comes first), and 100 a
+// day from all visitors together. Paid and family use is never blocked by these.
 import { getStore } from "@netlify/blobs";
 import crypto from "node:crypto";
+import { freeDailyMax, freePerConnection, freeUsedToday, freeUsedByConnection, newFreeMark, markFree, alertFreeFull } from "./limits.js";
 
-export const ANON_FREE = 1;        // first valuation, no sign-in
-export const EMAIL_FREE = 2;       // after entering an email
+export const ANON_FREE = 2;        // no sign-in
+export const FREE_TOTAL = 3;       // in all, once an email is entered
+// Free valuations this email still has. Ones used on a device before signing in count too.
+const emailFreeLeft = (r) => Math.max(0, FREE_TOTAL - (r.acct.freeUsed || 0) - Math.max(r.devUsed || 0, r.acct.anonUsed || 0));
 export const FAMILY_LIMIT = 20;
 const familySharedCap = () => { const n = parseInt(process.env.UA_FAMILY_SHARED_CAP, 10); return n > 0 ? n : 25; };
 const memberHash = (email) => crypto.createHash("sha256").update("fam:" + email).digest("hex").slice(0, 16);
@@ -90,7 +96,7 @@ export function subscriptionActive(acct) {
 }
 
 // Works out the person's situation. Does not change anything.
-export async function resolve({ deviceId, key, token }) {
+export async function resolve({ deviceId, key, token, conn }) {
   const k = cleanKey(key);
   const dev = cleanDeviceId(deviceId);
   if (k && list(process.env.UA_UNLIMITED_KEYS, cleanKey).includes(k)) return { mode: "unlimited", key: k, dev };
@@ -123,9 +129,9 @@ export async function resolve({ deviceId, key, token }) {
       }
       // Link is full: this person gets the normal free valuations.
     }
-    return { mode: "free_email", email, acct, dev, devRec, devUsed };
+    return { mode: "free_email", email, acct, dev, devRec, devUsed: dev ? devUsed : 0, conn };
   }
-  return { mode: "anon", dev, devRec, devUsed };
+  return { mode: "anon", dev, devRec, devUsed, conn };
 }
 
 // Plain summary for the screen.
@@ -145,7 +151,6 @@ export async function summarize(r) {
     if (!out.remaining) { out.allowed = false; out.needs = "family_done"; }
     return out;
   }
-  const devLeft = Math.max(0, ANON_FREE - r.devUsed);
   if (r.mode === "subscriber") {
     const used = r.acct.periodUsed || 0;
     out.plan = r.acct.plan === "pro" ? "pro" : "basic";
@@ -160,17 +165,20 @@ export async function summarize(r) {
     return out;
   }
   if (r.mode === "free_email") {
-    const emailLeft = Math.max(0, EMAIL_FREE - (r.acct.freeUsed || 0));
     out.packLeft = packLeft(r.acct);
     out.refundable = refundablePacks(r.acct).map((p) => ({ id: p.id, bought: p.bought }));
-    out.freeLeft = emailLeft + devLeft;
+    out.freeLeft = emailFreeLeft(r);
     out.remaining = out.freeLeft + out.packLeft;
     out.hasCustomer = !!r.acct.customerId;
     if (!out.remaining) { out.allowed = false; out.needs = "subscribe"; }
+    else if (!out.packLeft && (await freeUsedToday()) >= freeDailyMax()) { out.allowed = false; out.needs = "free_full"; }
     return out;
   }
-  out.remaining = devLeft;
+  const [connUsed, today] = await Promise.all([freeUsedByConnection(r.conn), freeUsedToday()]);
+  out.remaining = Math.max(0, Math.min(ANON_FREE - r.devUsed, freePerConnection() - connUsed));
+  out.withEmail = Math.max(0, FREE_TOTAL - r.devUsed); // free ones left in all, once they enter an email
   if (!out.remaining) { out.allowed = false; out.needs = "signin"; }
+  else if (today >= freeDailyMax()) { out.allowed = false; out.needs = "free_full"; }
   return out;
 }
 
@@ -180,6 +188,7 @@ async function adjust(bucket, id, delta) {
   const usage = getStore({ name: "usage", consistency: "strong" });
   const accounts = getStore({ name: "accounts", consistency: "strong" });
   const bump = (n) => Math.max(0, (n || 0) + delta);
+  if (id.free) await markFree(id.free, delta > 0);
   if (bucket === "key" || bucket === "family") {
     const k = (bucket === "key" ? "key_" : "family_") + id.key.replace(/[^a-z0-9_-]/g, "").slice(0, 64);
     const r = (await getJSON(usage, k)) || {};
@@ -197,20 +206,20 @@ async function adjust(bucket, id, delta) {
     const k = accountKey(id.email);
     const r = (await getJSON(accounts, k)) || { email: id.email };
     const field = bucket === "period" ? "periodUsed" : "freeUsed";
-    await accounts.setJSON(k, { ...r, [field]: bump(r[field]), lastValuation: now });
+    const anonUsed = bucket === "free" ? { anonUsed: Math.max(r.anonUsed || 0, id.anonUsed || 0) } : {};
+    await accounts.setJSON(k, { ...r, ...anonUsed, [field]: bump(r[field]), lastValuation: now });
   }
 }
 
 // Uses one valuation and returns a ticket the valuation function will accept.
 export async function consume(r) {
   const s = await summarize(r);
-  if (!s.allowed) return s;
+  if (!s.allowed) { if (s.needs === "free_full") await alertFreeFull(); return s; }
   let bucket;
   if (r.mode === "unlimited") bucket = r.key ? "key" : "unlimdev";
   else if (r.mode === "family") bucket = "family";
   else if (r.mode === "subscriber") bucket = s.monthLeft > 0 ? "period" : "pack";
-  else if (r.mode === "free_email" && (r.acct.freeUsed || 0) < EMAIL_FREE) bucket = "free";
-  else if (r.mode === "free_email" && r.devUsed < ANON_FREE) bucket = "dev";
+  else if (r.mode === "free_email" && s.freeLeft > 0) bucket = "free";
   else if (r.mode === "free_email") bucket = "pack";
   else bucket = "dev"; // not signed in
   const id = { key: (r.mode === "family" && r.famId) || r.key || "", dev: r.dev || "", email: r.email || "" };
@@ -222,11 +231,14 @@ export async function consume(r) {
     if (!members.includes(r.member)) await usage.setJSON("fshared_" + r.key, { ...rec, members: [...members, r.member], at: new Date().toISOString() });
   }
   if (bucket === "pack") id.packId = livePacks(r.acct)[0].id;
+  if (r.mode === "anon" || bucket === "free") id.free = newFreeMark(r.conn);
+  if (bucket === "free") id.anonUsed = r.devUsed || 0;
   await adjust(bucket, id, +1);
   if (r.mode !== "unlimited") s.remaining -= 1;
   if (bucket === "period") s.monthLeft -= 1;
   if (bucket === "pack") s.packLeft -= 1;
-  if (r.mode === "free_email" && (bucket === "free" || bucket === "dev")) s.freeLeft -= 1;
+  if (bucket === "free") s.freeLeft -= 1;
+  if (r.mode === "anon") s.withEmail -= 1;
 
   const ticket = crypto.randomBytes(16).toString("hex");
   await getStore({ name: "tickets", consistency: "strong" }).setJSON("t_" + ticket, { created: Date.now(), uses: 0, mode: r.mode, bucket, id, charged: true });

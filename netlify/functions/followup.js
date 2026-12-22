@@ -1,4 +1,5 @@
 import { getStore } from "@netlify/blobs";
+import { recordCost } from "../lib/limits.js";
 
 // Feature B: post-result conversation. The user, after seeing a valuation,
 // sends a follow-up (a question, a correction, and/or a new photo). The model
@@ -164,6 +165,9 @@ export default async (req) => {
     });
 
     const data = await resp.json();
+    // Counts toward the owner's daily cost alert ($2/M in, $10/M out, 1 cent a search).
+    const u = data.usage || {};
+    await recordCost(jobId + "f", ((u.input_tokens || 0) * 2 + (u.cache_creation_input_tokens || 0) * 2.5 + (u.cache_read_input_tokens || 0) * 0.2 + (u.output_tokens || 0) * 10) / 1e6 + (u.server_tool_use?.web_search_requests || 0) * 0.01);
     if (data.type === "error" || data.error) {
       await store.setJSON(jobId, { status: "error", error: data.error?.message || "API error" });
       return new Response("error stored");

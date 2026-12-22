@@ -14,7 +14,7 @@ export default async (req) => {
     const store = getStore("valuations");
     const data = await store.get(jobId, { type: "json" });
     if (!data) {
-      return new Response(JSON.stringify({ status: "pending" }), {
+      return new Response(JSON.stringify({ status: "pending", unknown: true }), {
         headers: { "Content-Type": "application/json" },
       });
     }

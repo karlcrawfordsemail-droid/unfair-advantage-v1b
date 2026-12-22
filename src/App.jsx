@@ -1,8 +1,9 @@
 import SAMPLE_BOWL from "./sample-bowl.json";
+import { savePending, getPending } from "./pending.js";
 import React, { useEffect, useRef, useState } from "react";
 
 // App version — bump on every deploy so the running site shows which build is live.
-const APP_VERSION = "v1B.67";
+const APP_VERSION = "v1B.68";
 
 /* ============================================================================
    UNFAIR ADVANTAGE — v1B
@@ -731,6 +732,7 @@ export default function App() {
   const [origin, setOrigin] = useState("");
 
   const [phase, setPhase] = useState("capture"); // capture | loading | clarify | result | limit
+  const photoCountRef = useRef(0);
   const [clarify, setClarify] = useState(null); // { jobId, klass, question, options, whyItMatters }
   // Feature B: post-result follow-up conversation
   const [followMsg, setFollowMsg] = useState("");
@@ -953,6 +955,7 @@ export default function App() {
       const u = await refreshAccount();
       // Opened the shared family link and not signed in yet: ask for the email first.
       if (u && u.familyInvite && !checkout) routeNeeds("signin", u);
+      else if (!checkout) { const job = getPending(); if (job) await resumeJob(job); }
       if (checkout === "cancel") setNotice("Payment canceled. You weren't charged.");
       if (checkout === "success") {
         // Stripe confirms the payment to the server a few seconds after it goes through.
@@ -973,6 +976,24 @@ export default function App() {
       }
     })();
   }, []);
+
+  // The page was closed or reloaded during the wait: go back to that valuation.
+  const resumeJob = async (job) => {
+    const look = async () => { try { const r = await fetch(`/.netlify/functions/result?jobId=${encodeURIComponent(job.jobId)}`); return r.ok ? await r.json() : null; } catch { return null; } };
+    let d = await look();
+    if (d && d.unknown) { await sleep(3000); d = await look(); }
+    if (!d) return; // offline: keep the marker and try again next time
+    const stale = Date.now() - job.at > 6 * 60 * 1000 && (d.status === "pending" || d.status === "processing");
+    if (d.unknown || stale || d.status === "error" || d.status === "no_item" || d.status === "limit") {
+      savePending(null);
+      ticketRef.current = job.ticket || null;
+      releaseTicket(); // gives it back if it never started
+      setNotice("Your last item didn't finish. Add the photos again to price it.");
+      return;
+    }
+    photoCountRef.current = job.photoCount || 0;
+    runPipeline({ jobId: job.jobId, attach: true, retry: true });
+  };
 
   // A valuation that never started gives its count back (the server only
   // allows this for a ticket no job has used). Failed jobs are given back by
@@ -1005,7 +1026,7 @@ export default function App() {
   // Sends the person to the right screen when they're out of valuations.
   const routeNeeds = (needs, u) => {
     if (needs === "signin") { setSignin((s) => ({ ...s, step: "email", code: "", err: "", reason: u && u.familyInvite ? "family" : "free" })); setPhase("signin"); }
-    else if (needs === "subscribe" || needs === "month_done" || needs === "family_done") { setPlanErr(""); setPlansBrowse(false); setPhase("subscribe"); }
+    else if (needs === "free_full" || needs === "subscribe" || needs === "month_done" || needs === "family_done") { setPlanErr(""); setPlansBrowse(false); setPhase("subscribe"); }
     else setPhase("limit");
   };
 
@@ -1270,7 +1291,7 @@ export default function App() {
   /* ---- the pipeline: upload -> start -> poll (mirrors v37 contract) ---- */
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-  const runPipeline = async ({ jobId, forceLane, clarification, priorKlass, retry } = {}) => {
+  const runPipeline = async ({ jobId, forceLane, clarification, priorKlass, retry, attach } = {}) => {
     const active = filledPhotos();
     const id = jobId || "job_" + Date.now() + "_" + Math.random().toString(36).slice(2, 10);
 
@@ -1280,6 +1301,8 @@ export default function App() {
     else startTrack(priorKlass === "collectible" ? "collectible" : "common");
 
     try {
+      if (!jobId) photoCountRef.current = active.length;
+      if (!attach) savePending({ jobId: id, ticket: ticketRef.current, photoCount: photoCountRef.current || active.length });
       // Upload photos one at a time (only on first pass; resume reuses blobs).
       if (!jobId) {
         for (let i = 0; i < active.length; i++) {
@@ -1310,7 +1333,7 @@ export default function App() {
 
       const startBody = {
         jobId: id,
-        photoCount: active.length,
+        photoCount: (jobId && photoCountRef.current) || active.length,
         notes: assembledNotes,
         zip: zip.trim(),
       };
@@ -1327,7 +1350,8 @@ export default function App() {
       } catch { /* ignore */ }
       if (clarification) { startBody.clarification = clarification; startBody.priorKlass = priorKlass || null; }
 
-      const start = await fetch("/.netlify/functions/start-valuation-background", {
+      // attach = already running (the page was reopened): just wait for it.
+      const start = attach ? { ok: true, status: 202 } : await fetch("/.netlify/functions/start-valuation-background", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(startBody),
@@ -1362,11 +1386,12 @@ export default function App() {
           setFollowThread([]);
           setFollowMsg("");
           setFollowPhoto(null);
+          savePending(null);
           finish(pd);
           return;
         }
         if (pd.status === "limit") {
-          stopTrack();
+          stopTrack(); savePending(null);
           const v = await refreshAccount();
           setPhase("capture");
           if (v && v.allowed === false) routeNeeds(v.needs);
@@ -1376,7 +1401,7 @@ export default function App() {
         if (pd.status === "no_item") {
           // Not an error — the model correctly found nothing to value.
           // Return to capture with photos intact and a calm message.
-          stopTrack();
+          stopTrack(); savePending(null);
           ticketRef.current = null;
           refreshAccount();
           setError(pd.message || "I couldn't find a sellable item in this photo — try a clear, well-lit shot of the object itself.");
@@ -1394,7 +1419,7 @@ export default function App() {
           return;
         }
       }
-      fail(friendly("taking longer"));
+      fail(friendly("taking longer"), true);
     } catch (err) {
       fail(friendly(err && err.message));
     }
@@ -1427,8 +1452,9 @@ export default function App() {
     return "Something went wrong, and you weren't charged. Try again.";
   };
 
-  const fail = (msg) => {
+  const fail = (msg, keepJob) => {
     stopTrack();
+    if (!keepJob) savePending(null); // a slow one may still finish: keep its marker
     releaseTicket();
     setError(msg);
     setPhase("capture");
@@ -1520,7 +1546,7 @@ export default function App() {
     const c = clarify;
     setClarify(null);
     // "reshoot" bails back to capture without spending another call.
-    if (/reshoot/i.test(answer)) { setPhase("capture"); return; }
+    if (/reshoot/i.test(answer)) { savePending(null); setPhase("capture"); return; }
     runPipeline({
       jobId: c.jobId,
       clarification: answer,
@@ -1714,43 +1740,6 @@ export default function App() {
               );
             })}
           </section>
-          {(!acct || acct.mode === "anon") && (
-            <div className="remind-box">
-              <p className="remind-title">Nothing to photograph right now?</p>
-              {remind.done ? (
-                <p className="remind-done">Done. We'll email you one reminder tomorrow morning.</p>
-              ) : (
-                <div className="remind-choices">
-                  <button type="button" className={"remind-choice rc-email" + (remind.open ? " on" : "")}
-                    onClick={() => { if (!remind.open) trackStep("remind_opened"); setRemind((r) => ({ ...r, open: true })); }}>
-                    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 5h18a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm1 2.2V17h16V7.2l-8 5.3-8-5.3zM5.4 7l6.6 4.4L18.6 7H5.4z"/></svg>
-                    Email me a reminder
-                  </button>
-                  <a className="remind-choice rc-fb" href="https://www.facebook.com/profile.php?id=61596738975477" target="_blank" rel="noopener"
-                    onClick={() => trackStep("fb_follow")}><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9.101 23.691v-7.98H6.627v-3.667h2.474v-1.58c0-4.085 1.848-5.978 5.858-5.978.401 0 .955.042 1.468.103a8.68 8.68 0 0 1 1.141.195v3.325a8.623 8.623 0 0 0-.653-.036 26.805 26.805 0 0 0-.733-.009c-.707 0-1.259.096-1.675.309a1.686 1.686 0 0 0-.679.622c-.258.42-.374.995-.374 1.752v1.297h3.919l-.386 2.103-.287 1.564h-3.246v8.245C19.396 23.238 24 18.179 24 12.044c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.628 3.874 10.35 9.101 11.647Z"/></svg>Follow on Facebook</a>
-                </div>
-              )}
-              {remind.open && !remind.done && (
-                <div className="remind-form">
-                  <div className="remind-row">
-                    <input type="email" inputMode="email" autoComplete="email" placeholder="Your email" autoFocus
-                      value={remind.email} onChange={(e) => setRemind((r) => ({ ...r, email: e.target.value }))}
-                      onKeyDown={(e) => { if (e.key === "Enter") saveReminder(); }} />
-                    <button type="button" className="remind-btn" disabled={remind.busy || !remind.email.trim()} onClick={saveReminder}>
-                      {remind.busy ? "Saving..." : "Remind me"}
-                    </button>
-                  </div>
-                  <label className="optin">
-                    <input type="checkbox" checked={remind.optIn} onChange={(e) => setRemind((r) => ({ ...r, optIn: e.target.checked }))} />
-                    <span>Send me tips on what sells and for how much. Unsubscribe anytime.</span>
-                  </label>
-                  {remind.err && <p className="remind-err">{remind.err}</p>}
-                  <p className="remind-note">We'll send one reminder tomorrow morning with a link back. Nothing more unless you tick the box above.</p>
-                </div>
-              )}
-            </div>
-          )}
-
           {!showDetails && (
             <button type="button" className="details-toggle" onClick={() => { trackStep("details_opened"); setShowDetails(true); }}>
               <span className="details-toggle-main">+ Add details (optional)</span>
@@ -1855,6 +1844,43 @@ export default function App() {
           </section>
           )}
 
+          {!canPrice && (!acct || acct.mode === "anon") && (
+            <div className="remind-box">
+              <p className="remind-title">Nothing to photograph right now?</p>
+              {remind.done ? (
+                <p className="remind-done">Done. We'll email you one reminder tomorrow morning.</p>
+              ) : (
+                <div className="remind-choices">
+                  <button type="button" className={"remind-choice rc-email" + (remind.open ? " on" : "")}
+                    onClick={() => { if (!remind.open) trackStep("remind_opened"); setRemind((r) => ({ ...r, open: true })); }}>
+                    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 5h18a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm1 2.2V17h16V7.2l-8 5.3-8-5.3zM5.4 7l6.6 4.4L18.6 7H5.4z"/></svg>
+                    Email me a reminder
+                  </button>
+                  <a className="remind-choice rc-fb" href="https://www.facebook.com/profile.php?id=61596738975477" target="_blank" rel="noopener"
+                    onClick={() => trackStep("fb_follow")}><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9.101 23.691v-7.98H6.627v-3.667h2.474v-1.58c0-4.085 1.848-5.978 5.858-5.978.401 0 .955.042 1.468.103a8.68 8.68 0 0 1 1.141.195v3.325a8.623 8.623 0 0 0-.653-.036 26.805 26.805 0 0 0-.733-.009c-.707 0-1.259.096-1.675.309a1.686 1.686 0 0 0-.679.622c-.258.42-.374.995-.374 1.752v1.297h3.919l-.386 2.103-.287 1.564h-3.246v8.245C19.396 23.238 24 18.179 24 12.044c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.628 3.874 10.35 9.101 11.647Z"/></svg>Follow on Facebook</a>
+                </div>
+              )}
+              {remind.open && !remind.done && (
+                <div className="remind-form">
+                  <div className="remind-row">
+                    <input type="email" inputMode="email" autoComplete="email" placeholder="Your email" autoFocus
+                      value={remind.email} onChange={(e) => setRemind((r) => ({ ...r, email: e.target.value }))}
+                      onKeyDown={(e) => { if (e.key === "Enter") saveReminder(); }} />
+                    <button type="button" className="remind-btn" disabled={remind.busy || !remind.email.trim()} onClick={saveReminder}>
+                      {remind.busy ? "Saving..." : "Remind me"}
+                    </button>
+                  </div>
+                  <label className="optin">
+                    <input type="checkbox" checked={remind.optIn} onChange={(e) => setRemind((r) => ({ ...r, optIn: e.target.checked }))} />
+                    <span>Send me tips on what sells and for how much. Unsubscribe anytime.</span>
+                  </label>
+                  {remind.err && <p className="remind-err">{remind.err}</p>}
+                  <p className="remind-note">We'll send one reminder tomorrow morning with a link back. Nothing more unless you tick the box above.</p>
+                </div>
+              )}
+            </div>
+          )}
+
           {firstTimer && (
             <div className="example-card">
               <div className="example-label">Real example</div>
@@ -1887,9 +1913,9 @@ export default function App() {
                         : acct.packLeft
                           ? `${acct.remaining} valuation${acct.remaining === 1 ? "" : "s"} left`
                           : acct.mode === "anon" && acct.remaining > 0
-                            ? "Your first valuation is free with no sign-up. Add your email after for 2 more free."
+                            ? `Your next ${acct.remaining === 1 ? "valuation is" : acct.remaining + " valuations are"} free with no sign-up. ` + (acct.withEmail > acct.remaining ? `Then ${acct.withEmail - acct.remaining} more with your email.` : "")
                             : acct.mode === "anon"
-                            ? "Add your email for 2 more free valuations."
+                            ? `Add your email for ${acct.withEmail || 1}${(acct.withEmail || 1) < 3 ? " more" : ""} free valuation${(acct.withEmail || 1) === 1 ? "" : "s"}.`
                             : `${acct.remaining} free valuation${acct.remaining === 1 ? "" : "s"} left`}
               </div>
               {!unlimited && !family && !firstTimer && (
@@ -2110,7 +2136,7 @@ export default function App() {
                   </>
                 ) : signin.reason === "free" ? (
                   <>
-                    <h3>Get 2 more free valuations</h3>
+                    <h3>{`Get ${(acct && acct.withEmail) || 1}${((acct && acct.withEmail) || 1) < 3 ? " more" : ""} free valuation${((acct && acct.withEmail) || 1) === 1 ? "" : "s"}`}</h3>
                     <p>Enter your email and we'll send you a 6-digit code. No password needed. Already subscribed? Use that email to sign in.</p>
                   </>
                 ) : signin.reason === "buy" ? (
@@ -2226,7 +2252,9 @@ export default function App() {
                 As family, you pay half the regular price. The only reason there's any charge is to cover what it costs to run each valuation.
               </p>
             ) : (
-              <p>{plansBrowse
+              <p>{!plansBrowse && acct && acct.needs === "free_full"
+                ? "Today's free valuations have all been used. Yours will still be here tomorrow. To price this now, pick a plan or buy 10 valuations."
+                : plansBrowse
                 ? "You're on the free plan. Pick a plan, or buy 10 valuations — anytime."
                 : "You've used your free valuations. Pick a plan to keep going."}</p>
             )}
