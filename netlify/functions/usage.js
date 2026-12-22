@@ -1,5 +1,6 @@
 import { getStore } from "@netlify/blobs";
 import { resolve, summarize, consume, releaseTicket } from "../lib/allowance.js";
+import { connectionId } from "../lib/limits.js";
 
 // POST { deviceId, key?, token?, action }  action = "check" | "consume"
 //   check   -> what this person can do right now (no change)
@@ -28,15 +29,16 @@ function easternTime(d) {
 }
 const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { "content-type": "application/json" } });
 
-export default async (req) => {
+export default async (req, context) => {
   if (req.method !== "POST") return new Response("Method not allowed", { status: 405 });
   try {
     const { deviceId, action, key, token, ticket } = await req.json();
     if (!deviceId || typeof deviceId !== "string") return json({ error: "missing deviceId" }, 400);
-    const r = await resolve({ deviceId, key, token });
+    const conn = connectionId(req, context);
+    const r = await resolve({ deviceId, key, token, conn });
     if (action === "release") {
       await releaseTicket(ticket);
-      return json(await summarize(await resolve({ deviceId, key, token })));
+      return json(await summarize(await resolve({ deviceId, key, token, conn })));
     }
 
     // Log this open on the device's entry (best-effort, keeps existing fields).
