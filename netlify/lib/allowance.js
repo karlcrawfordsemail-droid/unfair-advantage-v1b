@@ -8,6 +8,8 @@
 //   3b. Shared family link (UA_FAMILY_SHARED_KEYS)          -> sign in with email,
 //       then 20 per email; at most UA_FAMILY_SHARED_CAP people (default 25)
 //       per link. Past the cap, people get the normal free valuations.
+//   3c. Shop link (?shop=..., rules in shops.js)         -> sign in with email; owner 25 per
+//       30 days, vendors 3 each. Never overrides 1-3b or a subscription.
 //   4. Signed-in subscriber (Basic 25 / Pro 50 per billing month),
 //      then any 10-Pack credits once the month's are used
 //   5. Signed-in, not subscribed                            -> 3 free in all per email,
@@ -19,7 +21,8 @@
 // day from all visitors together. Paid and family use is never blocked by these.
 import { getStore } from "@netlify/blobs";
 import crypto from "node:crypto";
-import { freeDailyMax, freePerConnection, freeUsedToday, freeUsedByConnection, newFreeMark, markFree, alertFreeFull } from "./limits.js";
+import { freeDailyMax, freePerConnection, freeUsedToday, freeUsedByConnection, newFreeMark, markFree, alertFreeFull, shopDailyMax, shopUsedToday, newShopMark, markShop, alertShopFull } from "./limits.js";
+import { VENDOR_FREE, OWNER_MONTH, getShop, cleanShop, trialOpen, roomLeft, isOwner, ownerStatus, newOwnerMark, markOwner, join } from "./shops.js";
 
 export const ANON_FREE = 2;        // no sign-in
 export const FREE_TOTAL = 3;       // in all, once an email is entered
@@ -96,7 +99,7 @@ export function subscriptionActive(acct) {
 }
 
 // Works out the person's situation. Does not change anything.
-export async function resolve({ deviceId, key, token, conn }) {
+export async function resolve({ deviceId, key, token, conn, shop: shopParam }) {
   const k = cleanKey(key);
   const dev = cleanDeviceId(deviceId);
   if (k && list(process.env.UA_UNLIMITED_KEYS, cleanKey).includes(k)) return { mode: "unlimited", key: k, dev };
@@ -116,6 +119,8 @@ export async function resolve({ deviceId, key, token, conn }) {
   const devUsed = !dev ? ANON_FREE : devRec && typeof devRec.used === "number" ? devRec.used : 0;
   const email = await emailFromToken(token);
   const shared = k && list(process.env.UA_FAMILY_SHARED_KEYS, cleanKey).includes(k) ? k : "";
+  const linkShop = !shared && cleanShop(shopParam) ? await getShop(shopParam) : null;
+  if (linkShop && !email && (await roomLeft(linkShop))) return { mode: "shop_signin", shop: linkShop, dev, devRec, devUsed };
   if (shared && !email) return { mode: "family_signin", key: shared, dev, devRec, devUsed };
   if (email) {
     const acct = (await getJSON(getStore({ name: "accounts", consistency: "strong" }), accountKey(email))) || { email };
@@ -129,9 +134,29 @@ export async function resolve({ deviceId, key, token, conn }) {
       }
       // Link is full: this person gets the normal free valuations.
     }
-    return { mode: "free_email", email, acct, dev, devRec, devUsed: dev ? devUsed : 0, conn };
+    // Shop links. The first shop a person signs in through is the one that counts.
+    const known = acct.shopOwner || (acct.shop && acct.shop.id);
+    const shop = known ? (linkShop && linkShop.id === known ? linkShop : await getShop(known)) : linkShop;
+    const joinable = !known && shop && !shop.closed ? shop : null;
+    if (shop && trialOpen(shop)) {
+      if (acct.shopOwner ? isOwner(shop, email) : !known && isOwner(shop, email)) return { mode: "shop_owner", shop, email, acct, dev, joinable };
+      const s = acct.shop;
+      if (known ? !!(s && s.trial && (s.used || 0) < VENDOR_FREE) : await roomLeft(shop)) return { mode: "shop_vendor", shop, email, acct, dev, joinable };
+    }
+    return { mode: "free_email", joinable, email, acct, dev, devRec, devUsed: dev ? devUsed : 0, conn };
   }
   return { mode: "anon", dev, devRec, devUsed, conn };
+}
+
+// First sign-in through a shop link: remember the shop on the account.
+export async function joinShop(r) {
+  if (!r.joinable || !r.email) return false;
+  const accounts = getStore({ name: "accounts", consistency: "strong" });
+  const k = accountKey(r.email);
+  const acct = (await getJSON(accounts, k)) || { email: r.email, created: new Date().toISOString(), freeUsed: 0 };
+  if (acct.shop || acct.shopOwner) return true;
+  await accounts.setJSON(k, { ...acct, ...(await join(r.joinable, r.email, acct)) });
+  return true;
 }
 
 // Plain summary for the screen.
@@ -149,6 +174,29 @@ export async function summarize(r) {
     const used = f && typeof f.used === "number" ? f.used : 0;
     out.family = true; out.limit = FAMILY_LIMIT; out.remaining = Math.max(0, FAMILY_LIMIT - used);
     if (!out.remaining) { out.allowed = false; out.needs = "family_done"; }
+    return out;
+  }
+  if (r.mode === "shop_signin") {
+    out.allowed = false; out.remaining = 0; out.limit = VENDOR_FREE; out.needs = "signin"; out.shopInvite = true; out.shopName = r.shop.name;
+    return out;
+  }
+  if (r.mode === "shop_owner" || r.mode === "shop_vendor") {
+    out.shopName = r.shop.name;
+    out.packLeft = packLeft(r.acct);
+    out.refundable = refundablePacks(r.acct).map((p) => ({ id: p.id, bought: p.bought }));
+    out.hasCustomer = !!r.acct.customerId;
+    if (r.mode === "shop_owner") {
+      const o = await ownerStatus(r.shop);
+      out.limit = OWNER_MONTH; out.freeLeft = o.left; out.next = o.next; out.ends = o.ends;
+    } else {
+      out.limit = VENDOR_FREE; out.freeLeft = Math.max(0, VENDOR_FREE - ((r.acct.shop && r.acct.shop.used) || 0));
+    }
+    out.remaining = out.freeLeft + out.packLeft;
+    if (!out.remaining) { out.allowed = false; out.needs = r.mode === "shop_owner" ? "owner_done" : "subscribe"; }
+    else if ((await shopUsedToday()) >= shopDailyMax()) {
+      out.shopFull = true; // today's limit for shop links: only paid 10-Pack credits can be used
+      if (!out.packLeft) { out.allowed = false; out.needs = "free_full"; }
+    }
     return out;
   }
   if (r.mode === "subscriber") {
@@ -189,6 +237,8 @@ async function adjust(bucket, id, delta) {
   const accounts = getStore({ name: "accounts", consistency: "strong" });
   const bump = (n) => Math.max(0, (n || 0) + delta);
   if (id.free) await markFree(id.free, delta > 0);
+  if (id.shopDay) await markShop(id.shopDay, delta > 0);
+  if (id.ownerMark) await markOwner(id.ownerMark, delta > 0);
   if (bucket === "key" || bucket === "family") {
     const k = (bucket === "key" ? "key_" : "family_") + id.key.replace(/[^a-z0-9_-]/g, "").slice(0, 64);
     const r = (await getJSON(usage, k)) || {};
@@ -197,6 +247,11 @@ async function adjust(bucket, id, delta) {
     const k = "dev_" + id.dev;
     const r = (await getJSON(usage, k)) || {};
     await usage.setJSON(k, { ...r, used: bump(r.used), at: now, ...(bucket === "unlimdev" ? { unlimitedDevice: true } : {}) });
+  } else if (bucket === "shop") {
+    // Counts as this email's free valuations too, so nobody gets a second set later.
+    const k = accountKey(id.email);
+    const r = (await getJSON(accounts, k)) || { email: id.email };
+    await accounts.setJSON(k, { ...r, shop: { ...(r.shop || {}), used: bump(r.shop && r.shop.used) }, freeUsed: bump(r.freeUsed), lastValuation: now });
   } else if (bucket === "pack") {
     const k = accountKey(id.email);
     const r = (await getJSON(accounts, k)) || { email: id.email };
@@ -214,11 +269,12 @@ async function adjust(bucket, id, delta) {
 // Uses one valuation and returns a ticket the valuation function will accept.
 export async function consume(r) {
   const s = await summarize(r);
-  if (!s.allowed) { if (s.needs === "free_full") await alertFreeFull(); return s; }
+  if (!s.allowed) { if (s.needs === "free_full") await (s.shopFull ? alertShopFull() : alertFreeFull()); return s; }
   let bucket;
   if (r.mode === "unlimited") bucket = r.key ? "key" : "unlimdev";
   else if (r.mode === "family") bucket = "family";
   else if (r.mode === "subscriber") bucket = s.monthLeft > 0 ? "period" : "pack";
+  else if (r.shop) bucket = s.freeLeft > 0 && !s.shopFull ? (r.mode === "shop_owner" ? "shopowner" : "shop") : "pack";
   else if (r.mode === "free_email" && s.freeLeft > 0) bucket = "free";
   else if (r.mode === "free_email") bucket = "pack";
   else bucket = "dev"; // not signed in
@@ -232,19 +288,21 @@ export async function consume(r) {
   }
   if (bucket === "pack") id.packId = livePacks(r.acct)[0].id;
   if (r.mode === "anon" || bucket === "free") id.free = newFreeMark(r.conn);
+  if (bucket === "shop" || bucket === "shopowner") id.shopDay = newShopMark();
+  if (bucket === "shopowner") id.ownerMark = newOwnerMark(r.shop);
   if (bucket === "free") id.anonUsed = r.devUsed || 0;
   await adjust(bucket, id, +1);
   if (r.mode !== "unlimited") s.remaining -= 1;
   if (bucket === "period") s.monthLeft -= 1;
   if (bucket === "pack") s.packLeft -= 1;
-  if (bucket === "free") s.freeLeft -= 1;
+  if (bucket === "free" || bucket === "shop" || bucket === "shopowner") s.freeLeft -= 1;
   if (r.mode === "anon") s.withEmail -= 1;
 
   const ticket = crypto.randomBytes(16).toString("hex");
   await getStore({ name: "tickets", consistency: "strong" }).setJSON("t_" + ticket, { created: Date.now(), uses: 0, mode: r.mode, bucket, id, charged: true });
   s.ticket = ticket;
   if (s.remaining === 0 && s.mode !== "unlimited") {
-    s.needsNext = s.mode === "anon" ? "signin" : s.mode === "free_email" ? "subscribe" : s.mode === "family" ? "family_done" : "month_done";
+    s.needsNext = s.mode === "anon" ? "signin" : s.mode === "free_email" || s.mode === "shop_vendor" ? "subscribe" : s.mode === "shop_owner" ? "owner_done" : s.mode === "family" ? "family_done" : "month_done";
   }
   return s;
 }

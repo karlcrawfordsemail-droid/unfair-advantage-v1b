@@ -5,6 +5,7 @@
 import { getStore } from "@netlify/blobs";
 import { notifyOwner } from "../lib/notify.js";
 import { getJSON, accountKey, customerKey, cleanEmail, planFromPrice, PACK_SIZE, PACK_DAYS } from "../lib/allowance.js";
+import { recordShare, reverseShare } from "../lib/shops.js";
 import { stripe, verifySignature, periodEnd } from "../lib/stripe.js";
 
 async function findEmail(customerId, fallbackEmail) {
@@ -22,6 +23,19 @@ async function update(email, fields, customerId) {
   const acct = (await getJSON(accounts, key)) || { email, created: new Date().toISOString(), freeUsed: 0 };
   await accounts.setJSON(key, { ...acct, ...fields, updated: new Date().toISOString() });
   if (customerId) await accounts.setJSON(customerKey(customerId), { email });
+}
+
+// If the refunded payment earned a shop a share, take the share back.
+async function undoShare(charge, acct) {
+  if (!acct || !acct.shop || !acct.shop.share) return;
+  let invoice = charge.invoice || null;
+  if (!invoice) {
+    try {
+      const l = await stripe("GET", "/invoice_payments", { payment: { type: "payment_intent", payment_intent: charge.payment_intent }, limit: 1 });
+      invoice = (l && l.data && l.data[0] && l.data[0].invoice) || null;
+    } catch { /* not an invoice payment, or not available: match by payment instead */ }
+  }
+  await reverseShare(acct, { chargeId: charge.id, pi: charge.payment_intent, invoice, full: !!charge.refunded });
 }
 
 export default async (req) => {
@@ -45,6 +59,7 @@ export default async (req) => {
           const fields = { packs: [...packs, { id: o.id, pi: o.payment_intent || null, total: PACK_SIZE, used: 0, bought: new Date().toISOString(), expires: new Date(Date.now() + PACK_DAYS * 86400000).toISOString() }] };
           if (o.customer) fields.customerId = (acct && acct.customerId) || o.customer;
           await update(email, fields, o.customer || null);
+          await recordShare(email, acct, { kind: "pack10", id: o.id, amount: o.amount_total, pi: o.payment_intent });
           await notifyOwner("Purchase: 10 valuations ($4.99)", email);
         }
       }
@@ -77,6 +92,7 @@ export default async (req) => {
           periodEnd: line && line.period && line.period.end ? new Date(line.period.end * 1000).toISOString() : (acct && acct.periodEnd) || null,
         }, o.customer);
       }
+      if (email && subId && newPeriod) await recordShare(email, acct, { kind: planFromPrice(linePrice), id: o.id, amount: o.amount_paid, pi: o.payment_intent });
     } else if (event.type === "customer.subscription.updated") {
       const email = await findEmail(o.customer, o.metadata && o.metadata.email);
       const itemPrice = o.items && o.items.data && o.items.data[0] && o.items.data[0].price && o.items.data[0].price.id;
@@ -98,6 +114,11 @@ export default async (req) => {
           await update(email, { packs: acct.packs.map((p) => (p.id === packId ? { ...p, pi: o.payment_intent, refunded: true, used: p.total, refundedAt: p.refundedAt || new Date().toISOString() } : p)) });
         }
       }
+      await undoShare(o, acct);
+    } else if (event.type === "charge.refunded" && o.payment_intent) {
+      // Partly refunded: only the shop's share needs a look.
+      const email = await findEmail(o.customer, o.billing_details && o.billing_details.email);
+      await undoShare(o, email ? await getJSON(getStore({ name: "accounts", consistency: "strong" }), accountKey(email)) : null);
     } else if (event.type === "customer.subscription.deleted") {
       const email = await findEmail(o.customer, o.metadata && o.metadata.email);
       await update(email, { status: "canceled", plan: "none", cancelAtPeriodEnd: false }, o.customer);

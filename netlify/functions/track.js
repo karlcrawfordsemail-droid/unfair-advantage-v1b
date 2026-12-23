@@ -38,7 +38,7 @@ const EVENTS = [
   "pixel_loaded",   // Meta Pixel script loaded in this browser
   "pixel_blocked",  // Meta Pixel script was blocked or failed to load
 ];
-const SOURCES = ["facebook_ad", "facebook", "instagram", "guide", "search", "direct", "other"]; // facebook_ad = paid ad links (utm_medium=paid); guide = clicks from pricethisthing.com/guides pages; search = Google/Bing/DuckDuckGo/Yahoo
+const SOURCES = ["facebook_ad", "facebook", "instagram", "guide", "shop", "search", "direct", "other"]; // facebook_ad = paid ad links (utm_medium=paid); guide = clicks from pricethisthing.com/guides pages; search = Google/Bing/DuckDuckGo/Yahoo
 
 const json = (obj, status = 200) =>
   new Response(JSON.stringify(obj), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });

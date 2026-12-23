@@ -3,7 +3,7 @@ import { savePending, getPending } from "./pending.js";
 import React, { useEffect, useRef, useState } from "react";
 
 // App version — bump on every deploy so the running site shows which build is live.
-const APP_VERSION = "v1B.68";
+const APP_VERSION = "v1B.69";
 
 /* ============================================================================
    UNFAIR ADVANTAGE — v1B
@@ -83,6 +83,25 @@ function getAccessKey() {
   }
 }
 
+// Shop link (?shop=xxxx) from an antique mall. Saved separately from the personal
+// key, so opening a shop link never replaces someone's own access.
+function getShop() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const fromUrl = params.get("shop");
+    if (fromUrl) {
+      trafficSource(); // note that this visit came from a shop link before the address changes
+      localStorage.setItem("ua_shop", fromUrl.trim());
+      params.delete("shop");
+      const qs = params.toString();
+      window.history.replaceState(null, "", window.location.pathname + (qs ? "?" + qs : "") + window.location.hash);
+    }
+    return localStorage.getItem("ua_shop") || "";
+  } catch {
+    return "";
+  }
+}
+
 // Sign-in session (set after the 6-digit email code is accepted).
 function getToken() { try { return localStorage.getItem("ua_session") || ""; } catch { return ""; } }
 function setToken(t) {
@@ -118,7 +137,8 @@ function trafficSource() {
     const utm = (q.get("utm_source") || "").toLowerCase();
     const ref = (document.referrer || "").toLowerCase();
     let src = "other";
-    if (utm === "guide") src = "guide";
+    if (q.get("shop")) src = "shop";
+    else if (utm === "guide") src = "guide";
     else if (utm.includes("insta") || ref.includes("instagram.")) src = "instagram";
     else if (utm.includes("face") || utm === "fb" || q.get("fbclid") || ref.includes("facebook.") || ref.includes("fb.com"))
       src = (q.get("utm_medium") || "").toLowerCase() === "paid" ? "facebook_ad" : "facebook";
@@ -870,7 +890,7 @@ export default function App() {
   };
   useEffect(() => {
     if (phase === "result" && !isSample) trackStep("result_shown");
-    if (phase === "signin" && signin.reason === "free") trackStep("email_screen");
+    if (phase === "signin" && ["free", "shop"].includes(signin.reason)) trackStep("email_screen");
   }, [phase, signin.reason, isSample]);
   useEffect(() => {
     if (window.__pwaPrompt) setInstallPrompt(window.__pwaPrompt);
@@ -924,7 +944,7 @@ export default function App() {
   const refreshAccount = async () => {
     try {
       const { data: u } = await postJSON("/.netlify/functions/usage", {
-        deviceId: getDeviceId(), key: getAccessKey(), token: getToken(), action: "check",
+        deviceId: getDeviceId(), key: getAccessKey(), shop: getShop(), token: getToken(), action: "check",
       });
       if (u && u.mode) {
         // A token the server no longer recognizes means signed out.
@@ -954,7 +974,7 @@ export default function App() {
       } catch { /* ignore */ }
       const u = await refreshAccount();
       // Opened the shared family link and not signed in yet: ask for the email first.
-      if (u && u.familyInvite && !checkout) routeNeeds("signin", u);
+      if (u && (u.familyInvite || u.shopInvite) && !checkout) routeNeeds("signin", u);
       else if (!checkout) { const job = getPending(); if (job) await resumeJob(job); }
       if (checkout === "cancel") setNotice("Payment canceled. You weren't charged.");
       if (checkout === "success") {
@@ -1002,7 +1022,7 @@ export default function App() {
     const t = ticketRef.current;
     ticketRef.current = null;
     try {
-      if (t) await postJSON("/.netlify/functions/usage", { deviceId: getDeviceId(), key: getAccessKey(), token: getToken(), action: "release", ticket: t });
+      if (t) await postJSON("/.netlify/functions/usage", { deviceId: getDeviceId(), key: getAccessKey(), shop: getShop(), token: getToken(), action: "release", ticket: t });
     } catch { /* ignore */ }
     refreshAccount();
   };
@@ -1025,8 +1045,8 @@ export default function App() {
 
   // Sends the person to the right screen when they're out of valuations.
   const routeNeeds = (needs, u) => {
-    if (needs === "signin") { setSignin((s) => ({ ...s, step: "email", code: "", err: "", reason: u && u.familyInvite ? "family" : "free" })); setPhase("signin"); }
-    else if (needs === "free_full" || needs === "subscribe" || needs === "month_done" || needs === "family_done") { setPlanErr(""); setPlansBrowse(false); setPhase("subscribe"); }
+    if (needs === "signin") { setSignin((s) => ({ ...s, step: "email", code: "", err: "", reason: u && u.familyInvite ? "family" : u && u.shopInvite ? "shop" : "free" })); setPhase("signin"); }
+    else if (needs === "free_full" || needs === "subscribe" || needs === "month_done" || needs === "owner_done" || needs === "family_done") { setPlanErr(""); setPlansBrowse(false); setPhase("subscribe"); }
     else setPhase("limit");
   };
 
@@ -1069,6 +1089,7 @@ export default function App() {
       if (u && u.allowed === false && u.needs && u.needs !== "signin") routeNeeds(u.needs);
       else {
         if (u && u.mode === "subscriber") setNotice(`Signed in. You have ${u.remaining} valuations left this month.`);
+        else if (u && u.mode === "shop_owner") setNotice(`Signed in. You have ${u.freeLeft} free valuations to use now.`);
         else if (u && u.remaining) setNotice(`Signed in. You have ${u.remaining} free valuation${u.remaining === 1 ? "" : "s"}.`);
         setPhase("capture");
       }
@@ -1527,7 +1548,7 @@ export default function App() {
     let u;
     try {
       ({ data: u } = await postJSON("/.netlify/functions/usage", {
-        deviceId: getDeviceId(), key: getAccessKey(), token: getToken(), action: "consume",
+        deviceId: getDeviceId(), key: getAccessKey(), shop: getShop(), token: getToken(), action: "consume",
       }));
     } catch (e) {
       setError("Couldn't reach the server. Check your connection and try again.");
@@ -1908,6 +1929,10 @@ export default function App() {
                     ? ""
                     : acct.mode === "subscriber"
                       ? `${acct.monthLeft} of ${acct.limit} left this month` + (acct.packLeft ? ` + ${acct.packLeft} more` : "")
+                      : acct.mode === "shop_owner"
+                      ? `${acct.freeLeft} of ${acct.limit} free valuations left` + (acct.next ? ` until ${fmtDate(acct.next)}` : acct.ends ? ` until ${fmtDate(acct.ends)}` : "") + (acct.packLeft ? ` + ${acct.packLeft} more` : "")
+                      : acct.mode === "shop_signin"
+                      ? `Sign in with your email for ${acct.limit} free valuations.`
                       : family
                         ? `${acct.remaining} of ${acct.limit} remaining`
                         : acct.packLeft
@@ -1932,6 +1957,7 @@ export default function App() {
                 {acct && acct.email === "karlcrawfordsemail@gmail.com" && (
                   <a href={"/.netlify/functions/track?report=1&html=1&token=" + encodeURIComponent(getToken())} target="_blank" rel="noopener">Visitor steps</a>
                 )}
+                {acct && acct.email === "karlcrawfordsemail@gmail.com" && <a href="/shops.html">Shops</a>}
                 <span className="legal-version">{APP_VERSION}</span>
               </div>
               {!unlimited && !family && (
@@ -2134,6 +2160,11 @@ export default function App() {
                     <h3>Your family valuations</h3>
                     <p>Enter your email and we'll send you a 6-digit code. You'll get {(acct && acct.limit) || 20} free valuations of your own. No password needed.</p>
                   </>
+                ) : signin.reason === "shop" ? (
+                  <>
+                    <h3>Free valuations for {(acct && acct.shopName) || "your shop"}</h3>
+                    <p>Take a few photos of an item and find out what it is and what it should sell for. Enter your email and we'll send you a 6-digit code. Vendors get {(acct && acct.limit) || 3} free valuations each. No password or card needed.</p>
+                  </>
                 ) : signin.reason === "free" ? (
                   <>
                     <h3>{`Get ${(acct && acct.withEmail) || 1}${((acct && acct.withEmail) || 1) < 3 ? " more" : ""} free valuation${((acct && acct.withEmail) || 1) === 1 ? "" : "s"}`}</h3>
@@ -2164,12 +2195,12 @@ export default function App() {
                 <button className="primary-button" disabled={signin.busy || !signin.email.trim()} onClick={sendCode}>
                   {signin.busy ? "Sending\u2026" : "Send code"}
                 </button>
-                {(signin.reason === "free" || signin.reason === "family") && (
+                {["free", "family", "shop"].includes(signin.reason) && (
                   <div className="acct-links">
                     <button className="link-btn" onClick={() => { trackStep("not_now"); setPhase("capture"); }}>Not now</button>
                   </div>
                 )}
-                {signin.reason !== "free" && signin.reason !== "family" && (
+                {!["free", "family", "shop"].includes(signin.reason) && (
                   <div className="acct-links">
                     <button className="link-btn" onClick={() => setPhase(signin.reason === "buy" ? "subscribe" : "capture")}>
                       {signin.reason === "buy" ? "Back to plans" : "Cancel"}
@@ -2254,6 +2285,8 @@ export default function App() {
             ) : (
               <p>{!plansBrowse && acct && acct.needs === "free_full"
                 ? "Today's free valuations have all been used. Yours will still be here tomorrow. To price this now, pick a plan or buy 10 valuations."
+                : !plansBrowse && acct && acct.needs === "owner_done"
+                ? (acct.next ? `You've used your ${acct.limit} free valuations for now. You get ${acct.limit} more on ${fmtDate(acct.next)}. To keep going today, pick a plan or buy 10 valuations.` : "You've used your free valuations. Pick a plan to keep going.")
                 : plansBrowse
                 ? "You're on the free plan. Pick a plan, or buy 10 valuations — anytime."
                 : "You've used your free valuations. Pick a plan to keep going."}</p>

@@ -1,11 +1,12 @@
 import { getStore } from "@netlify/blobs";
-import { resolve, summarize, consume, releaseTicket } from "../lib/allowance.js";
+import { resolve, joinShop, summarize, consume, releaseTicket } from "../lib/allowance.js";
 import { connectionId } from "../lib/limits.js";
 
 // POST { deviceId, key?, token?, action }  action = "check" | "consume"
 //   check   -> what this person can do right now (no change)
 //   consume -> uses one valuation and returns a ticket for start-valuation-background
 //   release -> gives back a ticket that never started a valuation (upload failed, etc.)
+// shop? = id from a shop link (?shop=...), rules in netlify/lib/shops.js.
 // The rules live in netlify/lib/allowance.js.
 // Env vars: UA_UNLIMITED_KEYS, UA_UNLIMITED_DEVICES, UA_FAMILY_KEYS, UA_FAMILY_SHARED_KEYS (comma-separated),
 // UA_FAMILY_SHARED_CAP (people per shared family link, default 25).
@@ -32,13 +33,14 @@ const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, 
 export default async (req, context) => {
   if (req.method !== "POST") return new Response("Method not allowed", { status: 405 });
   try {
-    const { deviceId, action, key, token, ticket } = await req.json();
+    const { deviceId, action, key, token, ticket, shop } = await req.json();
     if (!deviceId || typeof deviceId !== "string") return json({ error: "missing deviceId" }, 400);
     const conn = connectionId(req, context);
-    const r = await resolve({ deviceId, key, token, conn });
+    let r = await resolve({ deviceId, key, token, conn, shop });
+    if (action !== "release" && (await joinShop(r))) r = await resolve({ deviceId, key, token, conn, shop });
     if (action === "release") {
       await releaseTicket(ticket);
-      return json(await summarize(await resolve({ deviceId, key, token, conn })));
+      return json(await summarize(await resolve({ deviceId, key, token, conn, shop })));
     }
 
     // Log this open on the device's entry (best-effort, keeps existing fields).

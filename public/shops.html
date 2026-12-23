@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Shops · PriceThisThing</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:0;background:#f7f6f2;color:#1c2b26;line-height:1.45}
+header{background:#1a3c34;color:#f7f3e8;padding:16px 20px;border-bottom:4px solid #e59b2f}
+header a{color:#f7f3e8}h1{margin:0;font-size:1.3rem}
+main{max-width:720px;margin:0 auto;padding:20px 16px 60px}
+.card{background:#fff;border:1px solid #d9ddd8;border-radius:14px;padding:16px;margin:0 0 16px}
+h2{margin:0 0 4px;font-size:1.15rem}.muted{color:#56635e;font-size:.92rem;margin:0 0 10px}
+dl{display:grid;grid-template-columns:1fr auto;gap:6px 12px;margin:12px 0}dt{color:#3d4a45}dd{margin:0;font-weight:700;text-align:right}
+label{display:block;font-weight:600;margin:10px 0 4px}
+input{width:100%;box-sizing:border-box;font:inherit;padding:11px;border:1.5px solid #b9c2bc;border-radius:10px}
+button{font:inherit;font-weight:700;min-height:44px;padding:8px 14px;border-radius:10px;border:1.5px solid #1a3c34;background:#fff;color:#1a3c34;cursor:pointer}
+button.main{background:#e59b2f;border-color:#e59b2f;color:#142b25}.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.link{overflow-wrap:anywhere;background:#eef3f0;border-radius:8px;padding:10px;font-size:.92rem}
+.warn{background:#fff3da;border-radius:8px;padding:10px}#msg{min-height:1.4em;font-weight:600}
+</style>
+</head>
+<body>
+<header><h1>Shops</h1><a href="/">Back to PriceThisThing</a></header>
+<main>
+<p id="msg" role="status">Loading…</p>
+<div id="list"></div>
+<form class="card" id="add" hidden>
+<h2>Add a shop</h2>
+<p class="muted">The owner gets 25 free valuations every 30 days. The first 50 vendors get 3 each. The 60 days start when the first person signs in.</p>
+<label for="n">Shop name</label><input id="n" required maxlength="80">
+<label for="e">Owner's email</label><input id="e" type="email" required>
+<div class="row"><button class="main">Create link</button></div>
+</form>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const money = (c) => "$" + (c / 100).toFixed(2);
+const day = (d) => d ? new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "";
+const el = (tag, text, cls) => { const x = document.createElement(tag); if (text != null) x.textContent = text; if (cls) x.className = cls; return x; };
+let token = ""; try { token = localStorage.getItem("ua_session") || ""; } catch {}
+async function call(action, more) {
+  $("msg").textContent = "Working…";
+  try {
+    const r = await fetch("/.netlify/functions/shops", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token, action, ...more }) });
+    const d = await r.json();
+    if (!r.ok) { $("msg").textContent = d.error || "Something went wrong."; return false; }
+    $("msg").textContent = ""; $("add").hidden = false; draw(d.shops); return true;
+  } catch { $("msg").textContent = "Couldn't reach the server."; return false; }
+}
+function draw(shops) {
+  const list = $("list"); list.replaceChildren();
+  if (!shops.length) list.append(el("p", "No shops yet."));
+  for (const s of shops) {
+    const c = el("section", null, "card"), url = location.origin + "/?shop=" + s.id;
+    const state = { ready: "Not started. The 60 days begin at the first sign-in.", running: "Running until " + day(s.ends) + ".", ended: "Free trial ended.", closed: "Turned off." }[s.phase];
+    c.append(el("h2", s.name), el("p", state + " Owner: " + s.ownerEmail, "muted"), el("div", url, "link"));
+    const dl = el("dl");
+    for (const [k, v] of [["Vendors signed in", s.vendors], ["Of the first 50 free spots, used", s.trialVendors + " of " + s.cap], ["Owner valuations used", s.ownerUsed],
+      ["Vendors who paid", s.payers], ["Shop has earned", money(s.earned)], ["You've paid the shop", money(s.paid)], ["Owed now", money(s.owed)]]) dl.append(el("dt", k), el("dd", v));
+    c.append(dl);
+    if (s.flags) c.append(el("p", s.flags + " refund" + (s.flags > 1 ? "s need" : " needs") + " checking before you pay this shop.", "warn"));
+    else if (s.payable) c.append(el("p", "This shop has reached $25, so it can be paid.", "warn"));
+    const row = el("div", null, "row");
+    const btn = (t, f) => { const b = el("button", t); b.type = "button"; b.onclick = f; row.append(b); return b; };
+    btn("Copy link", async (e) => { try { await navigator.clipboard.writeText(url); e.target.textContent = "Copied"; } catch { $("msg").textContent = "Press and hold the link to copy it."; } });
+    btn("Change owner email", () => { const v = prompt("Owner's email", s.ownerEmail); if (v) call("update", { id: s.id, ownerEmail: v }); });
+    if (s.owed > 0) btn("Record a payment", () => { const v = prompt("Amount you paid the shop, in dollars", (s.owed / 100).toFixed(2)); if (v) call("paid", { id: s.id, dollars: v }); });
+    btn(s.closed ? "Turn link on" : "Turn link off", () => { if (s.closed || confirm("Turn off the link for " + s.name + "?")) call(s.closed ? "open" : "close", { id: s.id }); });
+    c.append(row); list.append(c);
+  }
+}
+$("add").onsubmit = async (e) => { e.preventDefault(); if (await call("create", { name: $("n").value, ownerEmail: $("e").value })) e.target.reset(); };
+call("list");
+</script>
+</body>
+</html>

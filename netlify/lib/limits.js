@@ -4,6 +4,7 @@
 // so two valuations at the same moment can't overwrite each other's count.
 //   fd_<day>/<mark>          one free valuation that day, from anybody
 //   fc_<connection>/<time>_<mark>   one free valuation from that connection
+//   sd_<day>/<mark>          one free valuation that day through a shop link (own limit, not in the 100)
 //   sp_<day>/<job>_<n>_<micros>  what one run cost, in millionths of a dollar
 import { getStore } from "@netlify/blobs";
 import crypto from "node:crypto";
@@ -12,6 +13,7 @@ import { notifyOwner } from "./notify.js";
 const num = (v, d) => { const n = parseFloat(v); return n > 0 ? n : d; };
 export const freeDailyMax = () => num(process.env.FREE_DAILY_MAX, 100);      // all visitors together
 export const freePerConnection = () => num(process.env.FREE_PER_CONNECTION, 5); // per connection, 30 days
+export const shopDailyMax = () => num(process.env.SHOP_DAILY_MAX, 50);       // all shop links together
 export const costAlertUsd = () => num(process.env.COST_ALERT_USD, 5);        // per day
 const CONNECTION_DAYS = 30;
 
@@ -63,6 +65,10 @@ export async function markFree(m, add) {
   await Promise.all(ks.map((k) => (add ? store().setJSON(k, 1) : store().delete(k))));
 }
 
+export const shopUsedToday = async () => (await keys(`sd_${easternDay()}/`)).length;
+export const newShopMark = () => `sd_${easternDay()}/${Date.now()}_${crypto.randomBytes(5).toString("hex")}`;
+export const markShop = (k, add) => (add ? store().setJSON(k, 1) : store().delete(k));
+
 async function alertOnce(key, what) {
   const k = `al_${easternDay()}/${key}`;
   if ((await keys(k)).length) return;
@@ -71,6 +77,10 @@ async function alertOnce(key, what) {
 }
 export async function alertFreeFull() {
   try { await alertOnce("free", `free valuations hit today's limit of ${freeDailyMax()}. They start again at midnight Eastern`); } catch { /* never block a valuation */ }
+}
+
+export async function alertShopFull() {
+  try { await alertOnce("shop", `shop links hit today's limit of ${shopDailyMax()} free valuations. They start again at midnight Eastern`); } catch { /* never block a valuation */ }
 }
 
 // Adds one run's cost to the day and emails the owner once when the day passes the limit.
