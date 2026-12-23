@@ -1,7 +1,7 @@
 // Karl's private controls for shop links (used by /shops.html). Signed in as the owner only.
 // POST { token, action }
 //   "list"
-//   "create", name, ownerEmail          -> new link (60 days, first 50 vendors)
+//   "create", name, ownerEmail          -> new link (60 days, every vendor)
 //   "update", id, name?, ownerEmail?
 //   "close" / "open", id                -> turn the link off or back on
 //   "paid", id, dollars                 -> record a payment made to the shop

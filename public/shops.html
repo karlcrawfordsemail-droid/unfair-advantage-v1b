@@ -28,7 +28,7 @@ button.main{background:#e59b2f;border-color:#e59b2f;color:#142b25}.row{display:f
 <div id="list"></div>
 <form class="card" id="add" hidden>
 <h2>Add a shop</h2>
-<p class="muted">The owner gets 25 free valuations every 30 days. The first 50 vendors get 3 each. The 60 days start when the first person signs in.</p>
+<p class="muted">The owner gets 25 free valuations every 30 days. Every vendor gets 3. The 60 days start when the first person signs in.</p>
 <label for="n">Shop name</label><input id="n" required maxlength="80">
 <label for="e">Owner's email</label><input id="e" type="email" required>
 <div class="row"><button class="main">Create link</button></div>
@@ -57,7 +57,7 @@ function draw(shops) {
     const state = { ready: "Not started. The 60 days begin at the first sign-in.", running: "Running until " + day(s.ends) + ".", ended: "Free trial ended.", closed: "Turned off." }[s.phase];
     c.append(el("h2", s.name), el("p", state + " Owner: " + s.ownerEmail, "muted"), el("div", url, "link"));
     const dl = el("dl");
-    for (const [k, v] of [["Vendors signed in", s.vendors], ["Of the first 50 free spots, used", s.trialVendors + " of " + s.cap], ["Owner valuations used", s.ownerUsed],
+    for (const [k, v] of [["Vendors signed in", s.vendors], ["Owner valuations used", s.ownerUsed],
       ["Vendors who paid", s.payers], ["Shop has earned", money(s.earned)], ["You've paid the shop", money(s.paid)], ["Owed now", money(s.owed)]]) dl.append(el("dt", k), el("dd", v));
     c.append(dl);
     if (s.flags) c.append(el("p", s.flags + " refund" + (s.flags > 1 ? "s need" : " needs") + " checking before you pay this shop.", "warn"));

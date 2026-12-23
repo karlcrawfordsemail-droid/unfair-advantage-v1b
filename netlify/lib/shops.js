@@ -1,7 +1,9 @@
 // Shop links: an antique mall owner tries the app free and passes one link to vendors.
 //   pricethisthing.com/?shop=<id>
 // - Owner (signs in with the shop's owner email): 25 free valuations per 30 days while the trial runs.
-// - Vendors: 3 free valuations each after signing in, for the first 50 who sign up.
+// - Vendors: 3 free valuations each after signing in. Open to every vendor in the shop.
+//   200 is only a safety stop in case a link gets passed around in public; after it, people get
+//   the normal free valuations.
 // - The trial runs 60 days from the first sign-in through the link. An unused link expires 60 days after it's made.
 // - A vendor who first came through the link and later pays earns the shop a flat share:
 //   $1.50 a month (Basic), $2.00 a month (Pro), first 12 monthly payments; $0.75 per 10-Pack.
@@ -9,7 +11,7 @@
 // Blobs store "shops":
 //   s_<shop>                  the shop itself
 //   v_<shop>/<person>         one vendor who signed in through the link { joined, trial }
-//   t_<shop>/<person>         one vendor counted toward the first 50
+//   t_<shop>/<person>         one vendor counted toward the safety stop
 //   ou_<shop>/<n>/<mark>      one owner valuation in the trial's nth 30 days
 //   pay_<shop>/<payment id>   one vendor payment that earned the shop a share
 //   out_<shop>/<time>         one payment Karl made to the shop
@@ -20,7 +22,7 @@ import crypto from "node:crypto";
 export const VENDOR_FREE = 3;
 export const OWNER_MONTH = 25;
 export const TRIAL_DAYS = 60;
-export const VENDOR_CAP = 50;
+export const VENDOR_CAP = 200;
 export const SHARE_MONTHS = 12;
 export const MIN_PAYOUT = 2500; // cents
 const PERIOD_MS = 30 * 86400000;
