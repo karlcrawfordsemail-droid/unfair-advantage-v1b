@@ -2163,7 +2163,7 @@ export default function App() {
                 ) : signin.reason === "shop" ? (
                   <>
                     <h3>Free valuations for {(acct && acct.shopName) || "your shop"}</h3>
-                    <p>Take a few photos of an item and find out what it is and what it should sell for. Enter your email and we'll send you a 6-digit code. Vendors get {(acct && acct.limit) || 3} free valuations each. No password or card needed.</p>
+                    <p>Take a few photos of an item and find out what it is and what it should sell for. Enter your email and we'll send you a 6-digit code. You get {(acct && acct.limit) || 3} free valuations. No password or card needed.</p>
                   </>
                 ) : signin.reason === "free" ? (
                   <>

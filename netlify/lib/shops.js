@@ -24,7 +24,7 @@ export const OWNER_MONTH = 25;
 export const TRIAL_DAYS = 60;
 export const VENDOR_CAP = 200;
 export const SHARE_MONTHS = 12;
-export const MIN_PAYOUT = 2500; // cents
+export const MIN_PAYOUT = 1000; // cents
 const PERIOD_MS = 30 * 86400000;
 // What the shop earns and the regular price it's based on, in cents. No share on discounted payments.
 const SHARE = { basic: { cents: 150, price: 999 }, pro: { cents: 200, price: 1499 }, pack10: { cents: 75, price: 499 } };

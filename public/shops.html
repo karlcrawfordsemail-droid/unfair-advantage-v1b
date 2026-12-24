@@ -61,7 +61,7 @@ function draw(shops) {
       ["Vendors who paid", s.payers], ["Shop has earned", money(s.earned)], ["You've paid the shop", money(s.paid)], ["Owed now", money(s.owed)]]) dl.append(el("dt", k), el("dd", v));
     c.append(dl);
     if (s.flags) c.append(el("p", s.flags + " refund" + (s.flags > 1 ? "s need" : " needs") + " checking before you pay this shop.", "warn"));
-    else if (s.payable) c.append(el("p", "This shop has reached $25, so it can be paid.", "warn"));
+    else if (s.payable) c.append(el("p", "This shop has reached $10, so it can be paid.", "warn"));
     const row = el("div", null, "row");
     const btn = (t, f) => { const b = el("button", t); b.type = "button"; b.onclick = f; row.append(b); return b; };
     btn("Copy link", async (e) => { try { await navigator.clipboard.writeText(url); e.target.textContent = "Copied"; } catch { $("msg").textContent = "Press and hold the link to copy it."; } });
