@@ -1088,7 +1088,7 @@ export default function App() {
       if (resumePlan) { setPlansBrowse(true); setPhase("subscribe"); await accountAction("checkout", resumePlan); return; }
       if (u && u.allowed === false && u.needs && u.needs !== "signin") routeNeeds(u.needs);
       else {
-        if (u && u.mode === "subscriber") setNotice(`Signed in. You have ${u.remaining} valuations left this month.`);
+        if (u && u.mode === "subscriber") setNotice("You're signed in.");
         else if (u && u.mode === "shop_owner") setNotice(`Signed in. You have ${u.freeLeft} free valuations to use now.`);
         else if (u && u.remaining) setNotice(`Signed in. You have ${u.remaining} free valuation${u.remaining === 1 ? "" : "s"}.`);
         setPhase("capture");
@@ -1699,7 +1699,7 @@ export default function App() {
           <div className="hero">
             <h1 className="hero-title">What's it really worth?</h1>
             <p className="hero-sub">Snap a photo of a yard sale find, an estate piece, or something from the attic. Get a price range based on real sales in about a minute.</p>
-            {(!acct || acct.mode === "anon") && (
+            {((!acct && !getShop()) || (acct && acct.mode === "anon")) && (
               <div className="hero-badge">First 3 free &middot; No card needed</div>
             )}
           </div>
@@ -1928,11 +1928,13 @@ export default function App() {
                   : acct.remaining == null
                     ? ""
                     : acct.mode === "subscriber"
-                      ? `${acct.monthLeft} of ${acct.limit} left this month` + (acct.packLeft ? ` + ${acct.packLeft} more` : "")
+                      ? (acct.packLeft
+                        ? `${acct.remaining} valuation${acct.remaining === 1 ? "" : "s"} left: ${acct.monthLeft} from this month's plan and ${acct.packLeft} you bought.`
+                        : `${acct.monthLeft} of ${acct.limit} left this month`)
                       : acct.mode === "shop_owner"
                       ? `${acct.freeLeft} of ${acct.limit} free valuations left` + (acct.next ? ` until ${fmtDate(acct.next)}` : acct.ends ? ` until ${fmtDate(acct.ends)}` : "") + (acct.packLeft ? ` + ${acct.packLeft} more` : "")
                       : acct.mode === "shop_signin"
-                      ? `Sign in with your email for ${acct.limit} free valuations.`
+                      ? "Sign in with your email to use your free valuations."
                       : family
                         ? `${acct.remaining} of ${acct.limit} remaining`
                         : acct.packLeft
@@ -2163,7 +2165,7 @@ export default function App() {
                 ) : signin.reason === "shop" ? (
                   <>
                     <h3>Free valuations for {(acct && acct.shopName) || "your shop"}</h3>
-                    <p>Take a few photos of an item and find out what it is and what it should sell for. Enter your email and we'll send you a 6-digit code. You get {(acct && acct.limit) || 3} free valuations. No password or card needed.</p>
+                    <p>Take a few photos of an item and find out what it is and what it should sell for. Enter your email and we'll send you a 6-digit code. Your first valuations are free. No password or card needed.</p>
                   </>
                 ) : signin.reason === "free" ? (
                   <>

@@ -139,7 +139,8 @@ export async function resolve({ deviceId, key, token, conn, shop: shopParam }) {
     const shop = known ? (linkShop && linkShop.id === known ? linkShop : await getShop(known)) : linkShop;
     const joinable = !known && shop && !shop.closed ? shop : null;
     if (shop && trialOpen(shop)) {
-      if (acct.shopOwner ? isOwner(shop, email) : !known && isOwner(shop, email)) return { mode: "shop_owner", shop, email, acct, dev, joinable };
+      // Also covers an owner who first signed in with another email that Karl then saved for the shop.
+      if (isOwner(shop, email)) return { mode: "shop_owner", shop, email, acct, dev, joinable };
       const s = acct.shop;
       if (known ? !!(s && s.trial && (s.used || 0) < VENDOR_FREE) : await roomLeft(shop)) return { mode: "shop_vendor", shop, email, acct, dev, joinable };
     }
