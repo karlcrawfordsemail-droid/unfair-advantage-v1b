@@ -3,7 +3,7 @@ import { savePending, getPending } from "./pending.js";
 import React, { useEffect, useRef, useState } from "react";
 
 // App version — bump on every deploy so the running site shows which build is live.
-const APP_VERSION = "v1B.69";
+const APP_VERSION = "v1B.70";
 
 /* ============================================================================
    UNFAIR ADVANTAGE — v1B
@@ -302,6 +302,11 @@ body{
 .details-toggle-main{ font-family:var(--font-display); font-weight:800; font-size:1rem; color:var(--deep); }
 .details-toggle-sub{ font-size:.86rem; color:var(--muted); line-height:1.35; }
 .sample-btn{ display:block; width:100%; margin-top:12px; padding:11px 12px; border-radius:10px; border:1.5px solid var(--accent); background:#fff; color:#2b1a04; font:inherit; font-family:var(--font-display); font-weight:800; font-size:.95rem; cursor:pointer; }
+.how-video-btn{ position:relative; display:block; width:100%; margin:18px 0 6px; padding:0; border:0; border-radius:var(--radius-md); overflow:hidden; background:#193c34; cursor:pointer; }
+.how-video-btn img{ display:block; width:100%; aspect-ratio:16/9; object-fit:cover; opacity:.82; }
+.how-video-label{ position:absolute; left:0; right:0; bottom:0; display:flex; align-items:center; gap:12px; padding:34px 16px 14px; background:linear-gradient(transparent,#0d2a23e6); color:#fff; font-family:var(--font-display); font-weight:800; font-size:1.08rem; text-align:left; }
+.how-video-play{ flex:none; width:46px; height:46px; border-radius:50%; background:var(--accent); display:flex; align-items:center; justify-content:center; }
+.how-video{ display:block; width:100%; max-width:360px; margin:18px auto 6px; aspect-ratio:9/16; border-radius:var(--radius-md); background:#193c34; }
 .sample-banner{ display:flex; gap:12px; align-items:center; background:var(--accent-soft); border:1.5px solid var(--accent); border-radius:12px; padding:10px 12px; margin:4px 0 14px; font-size:.92rem; line-height:1.35; color:#2b1a04; }
 .sample-banner img{ width:64px; height:64px; object-fit:cover; border-radius:8px; flex:none; }
 .sample-try{ width:100%; }
@@ -1629,6 +1634,7 @@ export default function App() {
 
   /* ====================================================================== */
 
+  const [howOpen, setHowOpen] = useState(false); // front-page video, loaded only when tapped
   const firstTimer = !acct || (acct.mode === "anon" && acct.remaining > 0);
   const showInstall = !isStandalone && isMobile && !firstTimer;
   const Header = (
@@ -1901,6 +1907,19 @@ export default function App() {
               )}
             </div>
           )}
+
+          {firstTimer && (howOpen ? (
+            <video className="how-video" src="/promo/how-it-works.mp4" controls autoPlay playsInline
+              aria-label="17-second video: a booth vendor photographs a copper bowl and gets a price range" />
+          ) : (
+            <button type="button" className="how-video-btn" onClick={() => { trackStep("video_played"); setHowOpen(true); }}>
+              <img src="/promo/how-it-works.jpg" alt="" loading="lazy" />
+              <span className="how-video-label">
+                <span className="how-video-play"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path fill="#2b1a04" d="M7 4v16l13-8z"/></svg></span>
+                See how it works (17 seconds)
+              </span>
+            </button>
+          ))}
 
           {firstTimer && (
             <div className="example-card">

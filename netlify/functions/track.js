@@ -19,6 +19,7 @@ const EVENTS = [
   "stayed_10s",     // still on the page after 10 seconds
   "stayed_30s",     // still on the page after 30 seconds
   "scrolled_down",  // scrolled down the page (more than about a third of a phone screen)
+  "video_played",   // tapped "See how it works" on the front page
   "sample_viewed",  // tapped "See a sample result"
   "photo_added",    // first photo added
   "details_opened", // tapped "+ Add details (optional)"
